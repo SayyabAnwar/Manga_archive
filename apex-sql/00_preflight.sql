@@ -1,0 +1,58 @@
+-- Run as DATACENT in TOAD/SQL*Plus before deploying the APEX objects.
+-- This script is read-only. It never drops or recreates a database link.
+SET SERVEROUTPUT ON
+
+PROMPT === Connected schema and database ===
+SELECT USER AS SESSION_USER,
+       SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AS CURRENT_SCHEMA,
+       SYS_CONTEXT('USERENV', 'DB_NAME') AS DB_NAME
+  FROM DUAL;
+
+PROMPT === Existing links visible to DATACENT (no passwords are shown) ===
+SELECT OWNER, DB_LINK, USERNAME, HOST
+  FROM ALL_DB_LINKS
+ WHERE UPPER(DB_LINK) LIKE 'EASYARCPROD_DB%'
+    OR UPPER(DB_LINK) LIKE 'DOC5PROD_DB%'
+ ORDER BY OWNER, DB_LINK;
+
+PROMPT === Existing APEX application tables from export ===
+SELECT TABLE_NAME
+  FROM USER_TABLES
+ WHERE TABLE_NAME IN ('MANGA_USERS', 'FILE_TRACKING')
+ ORDER BY TABLE_NAME;
+
+PROMPT === Read-only connectivity checks ===
+DECLARE
+  PROCEDURE check_link(p_link IN VARCHAR2) IS
+    l_value NUMBER;
+  BEGIN
+    EXECUTE IMMEDIATE 'SELECT 1 FROM DUAL@' || DBMS_ASSERT.SIMPLE_SQL_NAME(p_link)
+      INTO l_value;
+    DBMS_OUTPUT.PUT_LINE(p_link || ': OK');
+  EXCEPTION
+    WHEN OTHERS THEN
+      DBMS_OUTPUT.PUT_LINE(p_link || ': FAILED - ' || SQLERRM);
+  END;
+BEGIN
+  check_link('EASYARCPROD_DB');
+  check_link('DOC5PROD_DB');
+END;
+/
+
+PROMPT === Confirm remote objects (one-row probes only) ===
+DECLARE
+  l_value NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT 1 FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB WHERE ROWNUM = 1' INTO l_value;
+  DBMS_OUTPUT.PUT_LINE('EASYARCPROD archive object: OK');
+EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('EASYARCPROD archive object: FAILED - ' || SQLERRM);
+END;
+/
+DECLARE
+  l_value NUMBER;
+BEGIN
+  EXECUTE IMMEDIATE 'SELECT 1 FROM DLCFILE@DOC5PROD_DB WHERE ROWNUM = 1' INTO l_value;
+  DBMS_OUTPUT.PUT_LINE('DOC5PROD workflow object: OK');
+EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('DOC5PROD workflow object: FAILED - ' || SQLERRM);
+END;
+/

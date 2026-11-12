@@ -1,0 +1,13 @@
+{
+  "name": "manga-archive-node",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Manga Archive APEX recreation with live Oracle access",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check oracle.js && node --check public/app.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
