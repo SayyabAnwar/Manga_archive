@@ -1,5 +1,4 @@
 $ErrorActionPreference = 'Stop'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $serverIp = '172.17.133.103'
 $hostName = 'manga-archive.sngpl.com.pk'
@@ -34,13 +33,6 @@ Write-Host ""
 Write-Host "Updated hosts file:" -ForegroundColor Green
 Write-Host "  $entry" -ForegroundColor Cyan
 
-$cerPath = Join-Path $root 'certs\manga-archive.cer'
-if (Test-Path $cerPath) {
-  Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
-  Write-Host "Trusted HTTPS certificate installed from $cerPath" -ForegroundColor Green
-}
-
-Write-Host ""
 $dns = Resolve-DnsName $hostName -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($dns) {
   Write-Host "DNS check : $hostName -> $($dns.IPAddress)" -ForegroundColor Green
@@ -48,17 +40,19 @@ if ($dns) {
   Write-Host "DNS check : Could not resolve $hostName" -ForegroundColor Red
 }
 
-$tcp = Test-NetConnection -ComputerName $serverIp -Port 443 -WarningAction SilentlyContinue
-if ($tcp.TcpTestSucceeded) {
-  Write-Host "Port check: ${serverIp}:443 REACHABLE" -ForegroundColor Green
+$tcp80 = Test-NetConnection -ComputerName $serverIp -Port 80 -WarningAction SilentlyContinue
+if ($tcp80.TcpTestSucceeded) {
+  Write-Host "Port check: ${serverIp}:80 REACHABLE" -ForegroundColor Green
   try {
-    $resp = Invoke-WebRequest -Uri "https://${hostName}/" -UseBasicParsing -TimeoutSec 5
-    Write-Host "HTTPS check: https://${hostName}/ -> $($resp.StatusCode) OK" -ForegroundColor Green
+    $resp = Invoke-WebRequest -Uri "http://${hostName}/" -UseBasicParsing -TimeoutSec 5
+    Write-Host "HTTP check: http://${hostName}/ -> $($resp.StatusCode) OK" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "Ready! Open in browser: http://${hostName}" -ForegroundColor Cyan
   } catch {
-    Write-Host "HTTPS check: $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "HTTP check: $($_.Exception.Message)" -ForegroundColor Yellow
   }
 } else {
-  Write-Host "Port check: BLOCKED - Cannot reach ${serverIp}:443 from this PC." -ForegroundColor Red
-  Write-Host "  Ensure: (1) Host PC server is running (start-windows.bat), (2) Host PC is on company Ethernet LAN." -ForegroundColor Yellow
+  Write-Host "Port check: BLOCKED - Cannot reach ${serverIp}:80 from this PC." -ForegroundColor Red
+  Write-Host "  Ensure: (1) Host PC server is running, (2) Host PC is on company Ethernet LAN (not isolated Wi-Fi)." -ForegroundColor Yellow
 }
 Write-Host ""
