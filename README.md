@@ -1,6 +1,31 @@
 # Manga Archive (Node.js)
 
-Yeh local Node.js recreation aapki Oracle APEX **Manga Archive** application ke screenshots aur `f183` application export ko dekh kar banayi gayi hai. Is mein sign-in, dashboard, archive register, progress reports, file in/out, user management, department-wise records, extended search, CSV import/export aur local data persistence shamil hain.
+**Application URL:** [Manga Archive](https://manga-archive.sngpl.com.pk/) (`https://manga-archive.sngpl.com.pk/`)
+
+## Quick Start (HTTPS & Fast Materialized Views)
+
+1. **Install dependencies (Oracle Node driver):**
+   ```bash
+   npm install --omit=dev
+   ```
+2. **Setup Oracle Materialized Views & 5-Minute Cron Job (one-time):**
+   ```bash
+   node scripts/setup-materialized-views.js
+   ```
+   *(Creates `MV_MANGA_*` views and `MANGA_MV_REFRESH_JOB` refreshing every 5 minutes in `DATACENT`.)*
+3. **Configure HTTPS Domain (`https://manga-archive.sngpl.com.pk/`) (one-time as Administrator):**
+   - Double-click **`Setup-Company-Domain.bat`** and click **Yes** on the UAC prompt.
+   - Generates & trusts the TLS certificate (`certs/manga-archive.pfx`), maps `manga-archive.sngpl.com.pk`, forwards port `443 -> 3443` and `80 -> 3002`, and opens Windows Firewall.
+   - For other company PCs, ask SNGPL IT/DNS to add an A-Record: `manga-archive.sngpl.com.pk -> 172.17.133.103`.
+4. **Start the Server:**
+   - Double-click **`start-windows.bat`** (or `Install-MangaArchive-Background.bat` for background startup).
+5. **Open Application:**
+   - **[Manga Archive](https://manga-archive.sngpl.com.pk/)** (`https://manga-archive.sngpl.com.pk/`)
+   - Fallback local URL: `http://localhost:3002`
+
+---
+
+Yeh local Node.js recreation aapki Oracle APEX **Manga Archive** application ke screenshots aur `f183` application export ko dekh kar banayi gayi hai. Is mein sign-in, executive dashboard, archive register, progress reports, pending pages/files drill-downs, file in/out, user management, department-wise records, extended search, workflow designer, AI assistant guided tour aur 5-minute materialized view cron caching shamil hain.
 
 ## Shuru karne ka tareeqa
 
@@ -8,7 +33,7 @@ Yeh local Node.js recreation aapki Oracle APEX **Manga Archive** application ke 
 2. Live Oracle connection ke liye `.env.example` ki copy bana kar uska naam `.env` rakhein. `ORACLE_ENABLED=true` karein. Toad mein jo Oracle login dikh raha hai us ke mutabiq `ORACLE_USER=DATACENT` aur `ORACLE_CONNECT_STRING=APEXDB` set karein. `ORACLE_PASSWORD` mein DATACENT Oracle database password apne server par darj karein; password chat mein bhejne ki zaroorat nahi. `TNS_ADMIN` ko us folder par set karein jahan `tnsnames.ora` file hai. Agar Oracle ka Direct connection use karte hain to `ORACLE_CONNECT_STRING` mein `host:port/service_name` de sakte hain aur `TNS_ADMIN` chhor dein.
 3. Company LDAP login ke liye app existing Oracle function `DATACENT.AUTHENTICATE_LDAP_AD` ko call karti hai. Yeh function `SEARCH_LDAP_AD` ke zariye username ka exact DN/CN dhoondta hai, phir tumhare configured AD host `172.22.20.2:389` par password verify karta hai. Isliye app ko company network/VPN se Oracle tak access chahiye, aur configured Oracle account (`DATACENT`) ko function aur `MANGA_USERS` par required access hona chahiye. `MANGA_USERS.USERNAME` mein company username aur usi row mein `ROLE`/`DEPARTMENT` set hona chahiye. User ka password app mein save nahi hota.
 4. Is ZIP mein `.env` aur `.env.example` dono safe templates ke taur par included hain; actual Oracle password placeholder hai. `ORACLE_PASSWORD`, `TNS_ADMIN` aur `ORACLE_SQLPLUS_PATH` apne server ke mutabiq update karo. Actual Oracle password ZIP mein nahi hai. Pehle `npm run check` chalao, phir `npm start`; separate LDAP package/install ki zaroorat nahi. Company use ke liye app ko HTTPS reverse proxy ke peeche deploy karein, kyun ke user ka password login ke waqt server ko bheja jata hai.
-5. Browser mein `http://172.17.133.103:3002/` kholein, ya `.env` mein diye gaye `PORT` ke mutabiq port use karein. Jab `ORACLE_ENABLED=true` ho, login pehle `MANGA_USERS` se user/department leta hai, phir `DATACENT.AUTHENTICATE_LDAP_AD` se uske password ko verify karta hai. Local admin password ka fallback nahi hota.
+5. Browser mein **[Manga Archive](https://manga-archive.sngpl.com.pk/)** (`https://manga-archive.sngpl.com.pk/`) kholein (ya local fallback `http://localhost:3002`). Jab `ORACLE_ENABLED=true` ho, login pehle `MANGA_USERS` se user/department leta hai, phir `DATACENT.AUTHENTICATE_LDAP_AD` se uske password ko verify karta hai. Local admin password ka fallback nahi hota.
 
 `PORT` environment variable se port badal sakte hain. Agar `oracledb` Node driver maujood ho to app use karegi; warna `TNS_ADMIN` folder se Oracle Instant Client ka `sqlplus.exe` dhoondh kar query chalati hai. `APEXDB` connection ko `DATACENT` schema aur us ke existing `EASYARCPROD_DB` / `DOC5PROD_DB` database links par query access chahiye. SQL*Plus fallback ke liye `.env` mein `ORACLE_SQLPLUS_PATH` bhi de sakte hain agar `sqlplus.exe` TNS folder se do levels upar maujood na ho.
 
