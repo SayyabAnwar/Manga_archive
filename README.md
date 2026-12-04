@@ -22,8 +22,9 @@
 4. **Start the Server:**
    - Double-click **`start-windows.bat`** (or `Install-MangaArchive-Background.bat` for background startup).
 5. **Open Application:**
-   - **[Manga Archive](https://manga-archive.sngpl.com.pk/)** (`https://manga-archive.sngpl.com.pk/`)
-   - Fallback local URL: `http://localhost:3002`
+   - **Zero-setup SNGPL AD Domain URL (any SNGPL PC):** `http://ho-it-pc133-103.sngpl.com.pk`
+   - **Custom Domain (after IT DNS CNAME/A-Record):** `http://manga-archive.sngpl.com.pk` (or `https://manga-archive.sngpl.com.pk` when `HTTPS_ENABLED=true` in `.env`)
+   - **Direct IP / Local URL:** `http://172.17.133.103:3002` / `http://localhost:3002`
 
 ---
 
