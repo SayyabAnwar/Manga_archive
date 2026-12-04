@@ -70,7 +70,10 @@ function forgetFailure() { lastFailure = { at: 0, message: '' }; }
 
 // Read HOST/PORT for a TNS alias straight from tnsnames.ora, then test the TCP port.
 // This fails in ~3 seconds instead of waiting for SQL*Plus to time out (25s+).
+function resolvedConnectString() { const raw = String(process.env.ORACLE_CONNECT_STRING || '').trim(); return (!tnsDirectory() && /^APEXDB_PROD$/i.test(raw)) ? '172.22.24.127:1521/APEXDB' : raw; }
 function tnsTarget(alias) {
+  const direct = String(alias || '').match(/^([A-Za-z0-9.-]+):(\d+)\/[^/\s]+$/);
+  if (direct) return { host: direct[1], port: Number(direct[2]) };
   const tnsDir = tnsDirectory();
   if (!tnsDir || !alias || /[:/\\]/.test(alias)) return null;
   const file = path.join(tnsDir, 'tnsnames.ora');
@@ -102,7 +105,7 @@ function tcpReachable(target, timeout = Number(process.env.ORACLE_PROBE_TIMEOUT 
 
 let reachabilityCache={key:'',okUntil:0,promise:null};
 async function ensureReachable() {
-  const target = tnsTarget(process.env.ORACLE_CONNECT_STRING || '');
+  const target = tnsTarget(resolvedConnectString());
   if (!target) return;
   const key=`${target.host}:${target.port}`;
   if(reachabilityCache.key===key&&reachabilityCache.okUntil>Date.now())return;
@@ -115,7 +118,7 @@ async function ensureReachable() {
 async function guarded(run) {
   if (lastFailure.message && Date.now() - lastFailure.at < FAILURE_COOLDOWN) {
     // If the network came back, recover immediately instead of waiting for the cooldown.
-    const target = tnsTarget(process.env.ORACLE_CONNECT_STRING || '');
+    const target = tnsTarget(resolvedConnectString());
     if (!target || !(await tcpReachable(target))) throw new Error(lastFailure.message);
     forgetFailure();
   }
@@ -143,7 +146,7 @@ async function getPool() {
       const opts = {
         user: process.env.ORACLE_USER,
         password: process.env.ORACLE_PASSWORD,
-        connectString: process.env.ORACLE_CONNECT_STRING,
+        connectString: resolvedConnectString(),
         poolMin: 2,
         poolMax: Number(process.env.ORACLE_POOL_MAX || 8),
         poolIncrement: 1,

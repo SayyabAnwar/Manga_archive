@@ -58,6 +58,13 @@ for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "$c = Get-NetT
   exit /b 0
 )
 
+rem Auto-install pure-JS Oracle Node driver (oracledb) on fresh clones so SQL*Plus / Instant Client is NOT required
+if not exist "%~dp0node_modules\oracledb\package.json" (
+  echo [Setup] Installing Oracle Node driver ^(oracledb^)... one-time setup...
+  call npm install --omit=dev
+  echo.
+)
+
 echo Keep this window open. Close it to stop the server.
 echo.
 start "" /min cmd /c "ping -n 3 127.0.0.1 >nul & start "" http://localhost:%APPPORT%"
