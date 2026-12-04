@@ -48,14 +48,20 @@ Import-Certificate -FilePath $cerPath -CertStoreLocation 'Cert:\LocalMachine\Roo
 # 2. Map domain in Windows hosts file
 $hostsPath = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
 $escapedHost = [regex]::Escape($hostName)
-$existing = @(Get-Content -Path $hostsPath -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch "(?i)(^|\s)$escapedHost(\s|$)" })
-$existing += "$serverIp`t$hostName`t# Manga Archive"
+$existing = @()
+if (Test-Path $hostsPath) {
+  $existing = @(Get-Content -Path $hostsPath -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch "(?i)(^|\s)$escapedHost(\s|$)" })
+}
+if ($existing.Count -eq 0) {
+  $existing = @('127.0.0.1       localhost')
+}
+$existing += "$serverIp    $hostName    # Manga Archive"
 
 $item = Get-Item $hostsPath -ErrorAction SilentlyContinue
 if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReadOnly)) {
   $item.Attributes = $item.Attributes -bxor [IO.FileAttributes]::ReadOnly
 }
-Set-Content -Path $hostsPath -Value $existing -Encoding ASCII
+[System.IO.File]::WriteAllLines($hostsPath, [string[]]$existing, [System.Text.Encoding]::ASCII)
 ipconfig /flushdns | Out-Null
 
 # 3. Forward standard HTTPS 443 -> 3443 and HTTP 80 -> 3002 (persistent)
