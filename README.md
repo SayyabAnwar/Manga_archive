@@ -14,9 +14,11 @@
    ```
    *(Creates `MV_MANGA_*` views and `MANGA_MV_REFRESH_JOB` refreshing every 5 minutes in `DATACENT`.)*
 3. **Configure HTTPS Domain (`https://manga-archive.sngpl.com.pk/`) (one-time as Administrator):**
-   - Double-click **`Setup-Company-Domain.bat`** and click **Yes** on the UAC prompt.
+   - Double-click **`Setup-Company-Domain.bat`** on the host PC and click **Yes** on the UAC prompt.
    - Generates & trusts the TLS certificate (`certs/manga-archive.pfx`), maps `manga-archive.sngpl.com.pk`, forwards port `443 -> 3443` and `80 -> 3002`, and opens Windows Firewall.
-   - For other company PCs, ask SNGPL IT/DNS to add an A-Record: `manga-archive.sngpl.com.pk -> 172.17.133.103`.
+   - **Access from OTHER PCs on the SNGPL network:**
+     - **Permanent (recommended for all PCs):** Ask SNGPL IT/DNS to add one internal DNS A-Record: `manga-archive.sngpl.com.pk -> 172.17.133.103` (and keep the host PC on company Ethernet LAN, since corporate Wi-Fi often has client isolation).
+     - **Immediate (per client PC before IT adds DNS):** Run **`Setup-Client-PC.bat`** as Administrator on the other PC (it maps `manga-archive.sngpl.com.pk -> 172.17.133.103`, trusts `certs/manga-archive.cer` if copied alongside, and tests TCP 443 connectivity).
 4. **Start the Server:**
    - Double-click **`start-windows.bat`** (or `Install-MangaArchive-Background.bat` for background startup).
 5. **Open Application:**
