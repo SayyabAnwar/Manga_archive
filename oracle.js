@@ -18,6 +18,7 @@ const enabled = () => /^(true|1|yes)$/i.test(process.env.ORACLE_ENABLED || '');
 let driver;
 let driverChecked = false;
 let poolPromise;
+let driverBlockedUntil = 0;   // when the Node driver fails at driver level we use SQL*Plus for a while
 
 function configProblem() {
   const required = ['ORACLE_USER', 'ORACLE_PASSWORD', 'ORACLE_CONNECT_STRING'];
@@ -143,10 +144,11 @@ async function getPool() {
         user: process.env.ORACLE_USER,
         password: process.env.ORACLE_PASSWORD,
         connectString: process.env.ORACLE_CONNECT_STRING,
-        poolMin: 1,
-        poolMax: Number(process.env.ORACLE_POOL_MAX || 4),
+        poolMin: 2,
+        poolMax: Number(process.env.ORACLE_POOL_MAX || 8),
         poolIncrement: 1,
-        queueTimeout: 10000,
+        queueTimeout: 60000,
+        stmtCacheSize: 40,
         ...(configDir ? { configDir } : {})
       };
       return driver.createPool(opts);
@@ -156,6 +158,7 @@ async function getPool() {
 }
 
 function hasNodeDriver() {
+  if (Date.now() < driverBlockedUntil) return false;
   if (!driverChecked) {
     driverChecked = true;
     try { driver = require('oracledb'); } catch { driver = null; }
@@ -283,14 +286,26 @@ function runSqlPlus(sql, binds, maxRows, returnRows, booleanOutput = false) {
   });
 }
 
+function isDriverLevelError(err) { return /^(NJS|DPI)-\d+/.test(String((err && err.message) || '')); }
+function fallBackToSqlPlus(err) {
+  driverBlockedUntil = Date.now() + 10 * 60 * 1000;
+  poolPromise = null;
+  console.warn('[oracle] Node driver could not be used (' + String(err.message).split('\n')[0] + ') - using SQL*Plus for the next 10 minutes.');
+}
 async function queryImpl(sql, binds = {}, maxRows = 10000) {
   if (!hasNodeDriver()) return runSqlPlus(sql, binds, maxRows, true);
-  const pool = await getPool();
-  const connection = await pool.getConnection();
   try {
-    const result = await connection.execute(sql, binds, { outFormat: driver.OUT_FORMAT_OBJECT, maxRows });
-    return result.rows || [];
-  } finally { await connection.close(); }
+    const pool = await getPool();
+    const connection = await pool.getConnection();
+    try {
+      const result = await connection.execute(sql, binds, { outFormat: driver.OUT_FORMAT_OBJECT, maxRows });
+      return result.rows || [];
+    } finally { await connection.close(); }
+  } catch (err) {
+    if (!isDriverLevelError(err)) throw err;
+    fallBackToSqlPlus(err);
+    return runSqlPlus(sql, binds, maxRows, true);
+  }
 }
 
 async function executeImpl(sql, binds = {}) {
@@ -356,4 +371,15 @@ async function status() {
 }
 
 async function close() { if (poolPromise) { const pool = await poolPromise; await pool.close(5); poolPromise = null; } }
-module.exports = { enabled, query, execute, authenticateLdap, status, close };
+async function warmPool() {
+  if (!enabled() || !hasNodeDriver()) return false;
+  try {
+    await ensureReachable();
+    await getPool();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { enabled, query, execute, authenticateLdap, status, warmPool, close };

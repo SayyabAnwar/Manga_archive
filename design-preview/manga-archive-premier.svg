@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1024" viewBox="0 0 1440 1024">
+ <defs>
+  <linearGradient id="midnight" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#172437"/><stop offset="1" stop-color="#0c1625"/></linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#b08a55"/><stop offset=".52" stop-color="#e0c797"/><stop offset="1" stop-color="#a57b43"/></linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="16" flood-color="#202c3a" flood-opacity=".08"/></filter>
+  <pattern id="grain" width="120" height="120" patternUnits="userSpaceOnUse"><circle cx="9" cy="15" r=".65" fill="#fff" opacity=".08"/><circle cx="78" cy="49" r=".55" fill="#fff" opacity=".07"/><circle cx="38" cy="91" r=".55" fill="#fff" opacity=".05"/><circle cx="108" cy="112" r=".5" fill="#fff" opacity=".06"/></pattern>
+  <style>text{font-family:Inter,'Segoe UI',Arial,sans-serif;fill:#202b37}.serif{font-family:Georgia,'Times New Roman',serif}.muted{fill:#85909a}.slate{fill:#9ba7b3}.goldtext{fill:#d6bd8b}.white{fill:#f8f6f1}.small{font-size:12px}.tiny{font-size:10px}.body{font-size:13px}.semi{font-weight:600}.bold{font-weight:700}.caps{font-size:9px;font-weight:700;letter-spacing:1.8px}</style>
+ </defs>
+ <!-- canvas and rail -->
+ <rect width="1440" height="1024" fill="#f5f4f0"/>
+ <rect width="250" height="1024" fill="#111c2a"/><rect width="250" height="1024" fill="url(#grain)"/>
+ <!-- brand -->
+ <circle cx="48" cy="48" r="21" fill="none" stroke="url(#gold)" stroke-width="1.2"/><circle cx="48" cy="48" r="16" fill="none" stroke="#d2b77c" stroke-opacity=".48" stroke-width=".65"/>
+ <path d="M42 38h12v19H42z M45 34h12v19" fill="none" stroke="#ddc894" stroke-width="1.45" stroke-linejoin="round"/>
+ <text x="80" y="43" class="white serif" font-size="17" letter-spacing=".6">MANGA ARCHIVE</text><text x="80" y="59" fill="#9ba7b3" font-size="8" letter-spacing="2.1">PREMIER RECORDS</text>
+ <line x1="25" y1="92" x2="225" y2="92" stroke="#fff" opacity=".12"/>
+ <text x="27" y="125" fill="#80909e" class="caps">MAIN MENU</text>
+ <!-- active nav -->
+ <rect x="15" y="143" width="220" height="43" rx="5" fill="#253246"/><rect x="15" y="143" width="2" height="43" fill="#d0b47a"/>
+ <path d="M33 156h16v14H33z M37 152h16v14" fill="none" stroke="#d8c18f" stroke-width="1.35"/><text x="65" y="170" class="white semi body">Overview</text>
+ <g fill="none" stroke="#9ba7b3" stroke-width="1.35"><path d="M34 209h16v16H34z M38 205h16v16"/><circle cx="42" cy="266" r="7"/><path d="M42 261v5l4 2"/><path d="M34 302h16v18H34z M38 298h16v18"/><circle cx="39" cy="359" r="7"/><circle cx="48" cy="363" r="5"/><circle cx="40" cy="412" r="7"/><path d="m45 417 7 7"/></g>
+ <g class="slate body"><text x="65" y="221" class="slate">Archive register</text><text x="65" y="270" class="slate">Progress reports</text><text x="65" y="316" class="slate">File in &amp; out</text><text x="65" y="363" class="slate">Department records</text><text x="65" y="416" class="slate">Extended search</text></g>
+ <line x1="25" y1="453" x2="225" y2="453" stroke="#fff" opacity=".12"/><text x="27" y="482" fill="#80909e" class="caps">ADMINISTRATION</text>
+ <circle cx="41" cy="518" r="7" fill="none" stroke="#9ba7b3" stroke-width="1.35"/><path d="M41 505v5m0 16v5m-13-13h5m16 0h5" stroke="#9ba7b3" stroke-width="1.2"/><text x="65" y="522" class="slate body">User access</text>
+ <!-- rail footer -->
+ <rect x="18" y="908" width="214" height="82" rx="5" fill="#1a2939" stroke="#ffffff" stroke-opacity=".09"/>
+ <circle cx="42" cy="937" r="10" fill="none" stroke="#c3a66c" stroke-opacity=".7"/><circle cx="42" cy="937" r="3" fill="#73b49a"/>
+ <text x="62" y="934" class="white semi small">Secure connection</text><text x="62" y="952" fill="#9ba7b3" class="tiny">Oracle live archive</text><line x1="32" y1="970" x2="216" y2="970" stroke="#fff" opacity=".10"/><text x="32" y="984" fill="#84929f" font-size="8" letter-spacing=".8">CONFIDENTIAL  ·  RELEASE 01</text>
+ <!-- top chrome -->
+ <rect x="250" width="1190" height="74" fill="#faf9f6"/><line x1="250" y1="73.5" x2="1440" y2="73.5" stroke="#e5e3dc"/>
+ <text x="284" y="43" class="muted small">Workspace</text><text x="355" y="43" class="muted small">/</text><text x="373" y="43" class="semi small">Overview</text>
+ <rect x="1021" y="17" width="217" height="40" rx="4" fill="#f5f4f0" stroke="#e4e1d9"/><circle cx="1042" cy="37" r="6" fill="none" stroke="#7c8790" stroke-width="1.3"/><path d="m1047 42 5 5" stroke="#7c8790" stroke-width="1.3"/><text x="1062" y="41" class="muted small">Search the archive</text><text x="1203" y="41" class="muted tiny">⌘ K</text>
+ <circle cx="1274" cy="37" r="17" fill="none" stroke="#ddd9ce"/><path d="M1270 37c0-5 1.5-7 4-7s4 2 4 7l2 3h-12z M1272 44h4" fill="none" stroke="#66737c" stroke-width="1.3"/>
+ <line x1="1310" y1="20" x2="1310" y2="54" stroke="#e2dfd7"/><circle cx="1342" cy="37" r="16" fill="#e7e1d3"/><text x="1336" y="41" font-size="10" class="semi" fill="#524735">SA</text><text x="1367" y="34" class="semi small">Sayyab Anwar</text><text x="1367" y="49" class="muted tiny">Administrator</text>
+ <!-- page title -->
+ <text x="284" y="119" fill="#a17e47" class="caps">ARCHIVE INTELLIGENCE  /  MONDAY, 02 JUNE 2026</text>
+ <text x="284" y="160" class="serif" font-size="32" fill="#182433">Good morning, Sayyab.</text>
+ <text x="284" y="187" class="muted body">A clear view of your records, departments, and file activity.</text>
+ <rect x="1262" y="132" width="154" height="42" rx="3" fill="#172437"/><path d="M1280 153h13m-6-6v12" stroke="#ddc58f" stroke-width="1.4"/><text x="1301" y="157" class="white semi small">Create record</text>
+ <!-- refined hero -->
+ <rect x="284" y="218" width="1132" height="205" rx="5" fill="url(#midnight)"/><rect x="284" y="218" width="1132" height="205" rx="5" fill="url(#grain)"/>
+ <rect x="284" y="218" width="3" height="205" fill="url(#gold)"/>
+ <text x="321" y="256" class="goldtext caps">THE PREMIER ARCHIVE</text>
+ <text x="321" y="300" class="white serif" font-size="29">Order, insight, confidence.</text>
+ <text x="321" y="327" fill="#b7c0c7" class="body">Every record accounted for. Every department within reach.</text>
+ <line x1="321" y1="350" x2="761" y2="350" stroke="#fff" opacity=".16"/>
+ <circle cx="331" cy="379" r="4" fill="#72b59a"/><text x="344" y="383" fill="#ced5d8" class="small">Live archive connected</text><text x="530" y="383" fill="#8f9eaa" class="small">Last synchronized</text><text x="646" y="383" class="goldtext semi small">Just now</text>
+ <!-- hero metrics right -->
+ <line x1="829" y1="253" x2="829" y2="390" stroke="#fff" opacity=".16"/>
+ <text x="875" y="263" fill="#9ba9b4" class="caps">TOTAL ARCHIVE</text><text x="875" y="315" class="white serif" font-size="42">128,450</text><text x="875" y="339" fill="#aeb9c0" class="small">pages held in trust</text>
+ <line x1="1083" y1="254" x2="1083" y2="384" stroke="#fff" opacity=".15"/>
+ <text x="1121" y="263" fill="#9ba9b4" class="caps">THIS MONTH</text><text x="1121" y="315" class="white serif" font-size="42">2,846</text><text x="1121" y="339" fill="#aeb9c0" class="small">new pages catalogued</text>
+ <path d="M875 369h149" stroke="#c8af78" stroke-width="1"/><path d="M1121 369h210" stroke="#c8af78" stroke-width="1"/><text x="875" y="389" fill="#d6bd8b" class="tiny">+8.4%  VS. PRIOR PERIOD</text><text x="1121" y="389" fill="#d6bd8b" class="tiny">18 DEPARTMENTS  ·  6 LOCATIONS</text>
+ <!-- body cards -->
+ <g filter="url(#shadow)"><rect x="284" y="448" width="720" height="300" rx="5" fill="#fffefa"/><rect x="1022" y="448" width="394" height="300" rx="5" fill="#fffefa"/></g>
+ <text x="310" y="484" class="serif" font-size="19">Archive activity</text><text x="310" y="505" class="muted small">Pages catalogued over the last 30 days</text>
+ <text x="891" y="484" fill="#a17e47" class="semi tiny">MONTHLY VIEW</text><path d="m978 477 4 4 4-4" fill="none" stroke="#87928e" stroke-width="1.2"/>
+ <g stroke="#eeece5"><line x1="358" y1="550" x2="966" y2="550"/><line x1="358" y1="590" x2="966" y2="590"/><line x1="358" y1="630" x2="966" y2="630"/><line x1="358" y1="670" x2="966" y2="670"/></g>
+ <g class="muted tiny" text-anchor="end"><text x="348" y="554">3k</text><text x="348" y="594">2k</text><text x="348" y="634">1k</text><text x="348" y="674">0</text></g>
+ <path d="M379 652 C415 640 435 618 469 625 S518 599 553 607 S599 581 635 589 S682 569 715 578 S762 557 800 566 S849 542 883 551 S926 526 951 531 L951 670 L379 670Z" fill="#c1a46a" opacity=".13"/>
+ <path d="M379 652 C415 640 435 618 469 625 S518 599 553 607 S599 581 635 589 S682 569 715 578 S762 557 800 566 S849 542 883 551 S926 526 951 531" fill="none" stroke="#a58650" stroke-width="2.2"/>
+ <g fill="#fffefa" stroke="#a58650" stroke-width="1.7"><circle cx="379" cy="652" r="3.5"/><circle cx="469" cy="625" r="3.5"/><circle cx="553" cy="607" r="3.5"/><circle cx="635" cy="589" r="3.5"/><circle cx="715" cy="578" r="3.5"/><circle cx="800" cy="566" r="3.5"/><circle cx="883" cy="551" r="3.5"/><circle cx="951" cy="531" r="3.5"/></g>
+ <g class="muted tiny" text-anchor="middle"><text x="379" y="700">May 05</text><text x="469" y="700">May 09</text><text x="553" y="700">May 13</text><text x="635" y="700">May 17</text><text x="715" y="700">May 21</text><text x="800" y="700">May 25</text><text x="883" y="700">May 29</text><text x="951" y="700">Jun 02</text></g>
+ <!-- department summary -->
+ <text x="1048" y="484" class="serif" font-size="19">By department</text><text x="1048" y="505" class="muted small">Share of archived pages</text>
+ <circle cx="1132" cy="616" r="60" fill="none" stroke="#eeece5" stroke-width="14"/><circle cx="1132" cy="616" r="60" fill="none" stroke="#b39a63" stroke-width="14" stroke-dasharray="133 244" transform="rotate(-90 1132 616)"/><circle cx="1132" cy="616" r="60" fill="none" stroke="#526f65" stroke-width="14" stroke-dasharray="91 286" stroke-dashoffset="-133" transform="rotate(-90 1132 616)"/><circle cx="1132" cy="616" r="60" fill="none" stroke="#78889a" stroke-width="14" stroke-dasharray="70 307" stroke-dashoffset="-224" transform="rotate(-90 1132 616)"/>
+ <text x="1132" y="612" text-anchor="middle" class="serif" font-size="20">18</text><text x="1132" y="630" text-anchor="middle" class="muted" font-size="8" letter-spacing="1">DEPARTMENTS</text>
+ <circle cx="1220" cy="559" r="3.5" fill="#b39a63"/><text x="1231" y="563" class="small">Finance</text><text x="1384" y="563" text-anchor="end" class="semi small">38%</text>
+ <circle cx="1220" cy="588" r="3.5" fill="#526f65"/><text x="1231" y="592" class="small">Administration</text><text x="1384" y="592" text-anchor="end" class="semi small">26%</text>
+ <circle cx="1220" cy="617" r="3.5" fill="#78889a"/><text x="1231" y="621" class="small">Legal</text><text x="1384" y="621" text-anchor="end" class="semi small">20%</text>
+ <circle cx="1220" cy="646" r="3.5" fill="#d6d3c9"/><text x="1231" y="650" class="small">Other</text><text x="1384" y="650" text-anchor="end" class="semi small">16%</text>
+ <line x1="1048" y1="690" x2="1390" y2="690" stroke="#e9e6de"/><text x="1048" y="716" fill="#9a7845" class="semi small">View department report</text><text x="1388" y="716" text-anchor="end" fill="#9a7845" class="semi small">→</text>
+ <!-- records -->
+ <g filter="url(#shadow)"><rect x="284" y="773" width="1132" height="218" rx="5" fill="#fffefa"/></g>
+ <text x="310" y="809" class="serif" font-size="19">Recently catalogued</text><text x="310" y="830" class="muted small">The latest additions to your archive</text>
+ <text x="1348" y="815" text-anchor="end" fill="#9a7845" class="semi small">OPEN ARCHIVE REGISTER  →</text>
+ <rect x="304" y="846" width="1092" height="30" fill="#f6f5f0"/>
+ <text x="320" y="866" fill="#7f8a8d" class="caps">REFERENCE</text><text x="444" y="866" fill="#7f8a8d" class="caps">RECORD TITLE</text><text x="832" y="866" fill="#7f8a8d" class="caps">DEPARTMENT</text><text x="1003" y="866" fill="#7f8a8d" class="caps">DATE</text><text x="1120" y="866" fill="#7f8a8d" class="caps">PAGES</text><text x="1202" y="866" fill="#7f8a8d" class="caps">STATUS</text><text x="1313" y="866" fill="#7f8a8d" class="caps">LOCATION</text>
+ <g stroke="#eeece6"><line x1="304" y1="876" x2="1396" y2="876"/><line x1="304" y1="908" x2="1396" y2="908"/><line x1="304" y1="940" x2="1396" y2="940"/><line x1="304" y1="972" x2="1396" y2="972"/></g>
+ <g font-size="11.5"><text x="320" y="898" fill="#8c7041" class="semi">MA-2026-0842</text><text x="444" y="898" class="semi">Annual procurement review — FY 2026</text><text x="832" y="898">Finance</text><text x="1003" y="898">02 Jun 2026</text><text x="1129" y="898">48</text><circle cx="1209" cy="894" r="3" fill="#638d73"/><text x="1218" y="898" fill="#567760">Archived</text><text x="1313" y="898">Head Office</text>
+  <text x="320" y="930" fill="#8c7041" class="semi">MA-2026-0841</text><text x="444" y="930" class="semi">Staff accommodation correspondence</text><text x="832" y="930">Administration</text><text x="1003" y="930">02 Jun 2026</text><text x="1129" y="930">16</text><circle cx="1209" cy="926" r="3" fill="#638d73"/><text x="1218" y="930" fill="#567760">Archived</text><text x="1313" y="930">North Wing</text>
+  <text x="320" y="962" fill="#8c7041" class="semi">MA-2026-0840</text><text x="444" y="962" class="semi">Building maintenance request — Block C</text><text x="832" y="962">Facilities</text><text x="1003" y="962">01 Jun 2026</text><text x="1129" y="962">09</text><circle cx="1209" cy="958" r="3" fill="#ba914e"/><text x="1218" y="962" fill="#967333">Pending</text><text x="1313" y="962">Central Store</text></g>
+ <text x="284" y="1013" class="muted tiny">PRIVATE ARCHIVE ENVIRONMENT</text><text x="1416" y="1013" text-anchor="end" class="muted tiny">DATA UPDATED MOMENTS AGO  ·  SECURE SESSION</text>
+</svg>

@@ -1,4 +1,5 @@
 data/store.json
 data/*.tmp
-.env
+logs/
 node_modules/
+certs/

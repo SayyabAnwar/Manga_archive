@@ -1,6 +1,8 @@
 'use strict';
 
 const http = require('node:http');
+const https = require('node:https');
+const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -11,6 +13,12 @@ const PUBLIC = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
 const DB_FILE = path.join(DATA_DIR, 'store.json');
 const PORT = Number(process.env.PORT || 3001);
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
+const APP_HOSTNAME = String(process.env.APP_HOSTNAME || 'manga-archive.sngpl.com.pk').trim();
+const SSL_PFX_PATH = process.env.SSL_PFX_PATH || path.join(ROOT, 'certs', 'manga-archive.pfx');
+const SSL_PFX_PASSPHRASE = process.env.SSL_PFX_PASSPHRASE || 'MangaArchiveSSL2026';
+const SSL_CERT_PATH = process.env.SSL_CERT_PATH || '';
+const SSL_KEY_PATH = process.env.SSL_KEY_PATH || '';
 const sessions = new Map();
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg' };
 
@@ -142,6 +150,7 @@ function matchesFilters(record, q) {
     && (!q.from || record.from === q.from)
     && (!q.section || record.section === q.section)
     && (!q.status || record.status === q.status)
+    && (!q.username || record.username === q.username)
     && (!q.dateFrom || record.date >= q.dateFrom)
     && (!q.dateTo || record.date <= q.dateTo);
 }
@@ -159,9 +168,10 @@ function parseCsv(text) {
   return rows.map((r,i)=>({ id:0, subject:clean(r[idx.subject],1000)||`Imported record ${i+1}`, date:clean(r[idx.date],40), folder:clean(r[idx.folder],300), from:clean(r[idx.from],500), pageCount:Number(r[idx.pagecount])||0, department:clean(r[idx.department],200)||'N/A', subDepartment:clean(r[idx.subdepartment],200), location:clean(r[idx.location],300), username:clean(r[idx.username],150), reference:clean(r[idx.reference],150), status:/pending|progress/i.test(clean(r[idx.status],40))?'pending':'archived' }));
 }
 function summarize(records) {
-  const byDept={}, byDate={}, byUser={}; let archivedPages=0,pendingPages=0,archivedFiles=0,pendingFiles=0;
-  for (const r of records) { const n=Number(r.pageCount)||0; if (r.status==='pending') { pendingPages+=n;pendingFiles++; } else { archivedPages+=n;archivedFiles++; } byDept[r.department||'N/A']=(byDept[r.department||'N/A']||0)+n; byDate[r.date||'Unknown']=(byDate[r.date||'Unknown']||0)+n; byUser[r.username||'Unassigned']=(byUser[r.username||'Unassigned']||0)+n; }
-  return { archivedPages,pendingPages,archivedFiles,pendingFiles,byDept,byDate,byUser,totalRecords:records.length };
+  const byDept={}, byDate={}, byUser={}, scanMap={}; let archivedPages=0,pendingPages=0,archivedFiles=0,pendingFiles=0;
+  for (const r of records) { const n=Number(r.pageCount)||0; if (r.status==='pending') { pendingPages+=n;pendingFiles++; } else { archivedPages+=n;archivedFiles++; } byDept[r.department||'N/A']=(byDept[r.department||'N/A']||0)+n; byDate[r.date||'Unknown']=(byDate[r.date||'Unknown']||0)+n; byUser[r.username||'Unassigned']=(byUser[r.username||'Unassigned']||0)+n;  if (r.status!=='pending' && r.date) { const k=r.date+'|'+(r.username||'unassigned'); scanMap[k]=(scanMap[k]||0)+n; } }
+  const byScanUserDate=Object.entries(scanMap).map(([k,pages])=>{const [date,u]=k.split('|');return {date,user:u,pages};}).sort((x,y)=>x.date.localeCompare(y.date)||x.user.localeCompare(y.user));
+  return { archivedPages,pendingPages,archivedFiles,pendingFiles,byDept,byUser,userDepartments:{},byDate,byScanUserDate,totalRecords:records.length };
 }
 const liveIdentityCache = new Map();
 const LIVE_IDENTITY_CACHE_MS = 5 * 60 * 1000;
@@ -230,102 +240,82 @@ async function liveIdentity(user) {
   liveIdentityCache.set(key,{promise});
   return promise;
 }
-const liveDimensionsCache = new Map();
 async function liveDimensions(user) {
   if(String(user.role||'').toUpperCase()!=='ADMIN')return {departments:user.department?[user.department]:[],locations:[]};
-  const key='dimensions:v1:admin';const persisted=liveCacheGet(key);if(persisted&&Date.now()-new Date(persisted.savedAt).getTime()<5*60*1000)return persisted.value;const cached=liveDimensionsCache.get(key);if(cached?.value&&cached.expiresAt>Date.now())return cached.value;if(cached?.promise)return cached.promise;
-  const promise=oracle.query(`SELECT DISTINCT M.FLD18 AS DEPARTMENT, D.FLD12 AS LOCATION FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID`,{},2000).then(rows=>{const value={departments:[...new Set(rows.map(r=>r.DEPARTMENT).filter(Boolean))].sort(),locations:[...new Set(rows.map(r=>r.LOCATION).filter(Boolean))].sort()};liveDimensionsCache.set(key,{value,expiresAt:Date.now()+5*60*1000});liveCacheSet(key,value);return value;}).catch(error=>{liveDimensionsCache.delete(key);throw error;});
-  liveDimensionsCache.set(key,{promise});return promise;
+  const archive=await fastSummary.summaryPart(user,'archive');
+  return {departments:archive.departments||[],locations:archive.locations||[]};
 }
 
 const liveDepartmentSummaryCache = new Map();
 const LIVE_DEPARTMENT_SUMMARY_CACHE_MS = 60 * 1000;
-async function liveDepartmentSummary(user) {
+function liveDepartmentSummary(user) {
+  const key='department-summary:v2:'+[String(user.role||'User').toUpperCase(),user.username,user.department].map(v=>String(v||'').toLowerCase()).join('|');
+  return fastSummary.swr('dept:'+key,2*60*1000,()=>liveDepartmentSummaryRaw(user),key).then(value=>fastSummary.flag('dept:'+key,value));
+}
+async function liveDepartmentSummaryRaw(user) {
   const role=String(user.role||'User').toUpperCase();
   const key='department-summary:v2:'+ [role,user.username,user.department].map(v=>String(v||'').toLowerCase()).join('|');
   const cached=liveDepartmentSummaryCache.get(key);
   if(cached?.value&&cached.expiresAt>Date.now())return cached.value;
   if(cached?.promise)return cached.promise;
-  const archiveScope='LOWER(TRIM(D.FLD21))=LOWER(TRIM(:username))';
-  const archiveBinds={username:user.username};
+  const useMvArchive = await fastSummary.hasMview('MV_MANGA_ARCHIVE_SUMMARY');
+  const useMvPending = await fastSummary.hasMview('MV_MANGA_PENDING_FILES');
   const promise=(async()=>{
     const [rows,pendingRows]=await Promise.all([
-      oracle.query(`SELECT M.FLD18 AS DEPARTMENT, D.FLD21 AS USERNAME, COUNT(*) AS TOTAL_FILES, SUM(CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END) AS TOTAL_PAGES FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID WHERE ${archiveScope} GROUP BY M.FLD18, D.FLD21`,archiveBinds,3000),
-      oracle.query(`SELECT COUNT(DISTINCT F.M_OID) AS PENDING_FILES, SUM(NVL(TO_NUMBER(REGEXP_REPLACE(PG.SHORTVALUE,'[^0-9]','')),0)) AS PENDING_PAGES FROM DLCFILE@DOC5PROD_DB F JOIN DLCFIELD@DOC5PROD_DB PG ON PG.TO_DLCFILE=F.M_OID AND UPPER(PG.NAME)='PAGE_COUNT' JOIN DLCFILEUSERDATA@DOC5PROD_DB UD ON UD.TO_DLCFILE=F.M_OID JOIN DLCWORKFLOWSTEP@DOC5PROD_DB WFS ON WFS.ID=UD.LASTWORKFLOWSTEPID LEFT JOIN DLCFIELD@DOC5PROD_DB SU ON SU.TO_DLCFILE=F.M_OID AND UPPER(SU.NAME)='SCAN_USERNAME' WHERE UPPER(F.MULTILANGLABEL) LIKE 'MANGA STORE%' AND F.INCIRCULATION=1 AND WFS.FINISHDATE IS NULL AND LOWER(TRIM(SU.SHORTVALUE))=LOWER(TRIM(:username))`,{username:user.username},1)
+      oracle.query(
+        useMvArchive
+          ? `SELECT DEPARTMENT, USERNAME, SUM(TOTAL_FILES) AS TOTAL_FILES, SUM(TOTAL_PAGES) AS TOTAL_PAGES FROM MV_MANGA_ARCHIVE_SUMMARY WHERE LOWER(TRIM(USERNAME))=LOWER(TRIM(:username)) GROUP BY DEPARTMENT, USERNAME`
+          : `SELECT M.FLD18 AS DEPARTMENT, D.FLD21 AS USERNAME, COUNT(*) AS TOTAL_FILES, SUM(CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END) AS TOTAL_PAGES FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID WHERE LOWER(TRIM(D.FLD21))=LOWER(TRIM(:username)) GROUP BY M.FLD18, D.FLD21`,
+        {username:user.username},
+        3000
+      ),
+      oracle.query(
+        useMvPending
+          ? `SELECT COUNT(DISTINCT CASE WHEN PAGE_COUNT > 0 THEN M_OID END) AS PENDING_FILES, NVL(SUM(PAGE_COUNT), 0) AS PENDING_PAGES FROM MV_MANGA_PENDING_FILES WHERE LOWER(TRIM(SCAN_USERNAME))=LOWER(TRIM(:username)) OR LOWER(TRIM(PENDING_WITH_USER))=LOWER(TRIM(:username))`
+          : `SELECT COUNT(DISTINCT CASE WHEN NVL(TO_NUMBER(REGEXP_REPLACE(PG.SHORTVALUE,'[^0-9]','')),0)>0 THEN F.M_OID END) AS PENDING_FILES, SUM(NVL(TO_NUMBER(REGEXP_REPLACE(PG.SHORTVALUE,'[^0-9]','')),0)) AS PENDING_PAGES FROM DLCFILE@DOC5PROD_DB F JOIN DLCFIELD@DOC5PROD_DB PG ON PG.TO_DLCFILE=F.M_OID AND UPPER(PG.NAME)='PAGE_COUNT' JOIN DLCFILEUSERDATA@DOC5PROD_DB UD ON UD.TO_DLCFILE=F.M_OID JOIN DLCWORKFLOWSTEP@DOC5PROD_DB WFS ON WFS.ID=UD.LASTWORKFLOWSTEPID LEFT JOIN DLCFIELD@DOC5PROD_DB SU ON SU.TO_DLCFILE=F.M_OID AND UPPER(SU.NAME)='SCAN_USERNAME' WHERE UPPER(F.MULTILANGLABEL) LIKE '%MANGA STORE%' AND F.INCIRCULATION=1 AND WFS.FINISHDATE IS NULL AND LOWER(TRIM(SU.SHORTVALUE))=LOWER(TRIM(:username))`,
+        {username:user.username},
+        1
+      )
     ]);
-    const byDept={},byUser={},userDepartments={},deptFiles={};let archivedPages=0,archivedFiles=0;
-    for(const row of rows){const dept=String(row.DEPARTMENT||'N/A'),name=String(row.USERNAME||'Unassigned'),pages=Number(row.TOTAL_PAGES)||0,files=Number(row.TOTAL_FILES)||0;byDept[dept]=(byDept[dept]||0)+pages;deptFiles[dept]=(deptFiles[dept]||0)+files;byUser[name]=(byUser[name]||0)+pages;const ds=userDepartments[name]||(userDepartments[name]=[]);if(!ds.includes(dept))ds.push(dept);archivedPages+=pages;archivedFiles+=files;}
-    const pending=pendingRows[0]||{};const currentUser={username:user.username,byDept:role==='ADMIN'?{...byDept}:user.department?{[user.department]:archivedPages}:{},archivedPages,archivedFiles,pendingPages:Number(pending.PENDING_PAGES)||0,pendingFiles:Number(pending.PENDING_FILES)||0};
+    const byDept={},byUser={},userDepartments={};let archivedPages=0,archivedFiles=0;
+    for(const row of rows){const dept=String(row.DEPARTMENT||'N/A'),name=String(row.USERNAME||'Unassigned'),pages=Number(row.TOTAL_PAGES)||0,files=Number(row.TOTAL_FILES)||0;byDept[dept]=(byDept[dept]||0)+pages;byUser[name]=(byUser[name]||0)+pages;const ds=userDepartments[name]||(userDepartments[name]=[]);if(!ds.includes(dept))ds.push(dept);archivedPages+=pages;archivedFiles+=files;}
+    const pending=pendingRows[0]||{};const currentUser={username:user.username,byDept:role==='ADMIN'?{...byDept}:user.department?{[user.department]:archivedPages}:{},archivedPages,archivedFiles,pendingPages:Number(pending.PENDING_PAGES)||0,pendingFiles:(Number(pending.PENDING_PAGES)||0)>0?Number(pending.PENDING_FILES)||0:0};
     return {source:'Oracle live data',accessRole:user.role,userDepartment:user.department||'',archivedPages,pendingPages:currentUser.pendingPages,archivedFiles,pendingFiles:currentUser.pendingFiles,byDept,byUser,userDepartments,currentUser,departments:Object.keys(byDept).sort()};
   })().then(value=>{liveDepartmentSummaryCache.set(key,{value,expiresAt:Date.now()+LIVE_DEPARTMENT_SUMMARY_CACHE_MS});liveCacheSet(key,value);return value;}).catch(error=>{liveDepartmentSummaryCache.delete(key);throw error;});
   liveDepartmentSummaryCache.set(key,{promise});return promise;
 }
 
-const liveSummaryCache = new Map();
-const LIVE_SUMMARY_CACHE_MS = 2 * 60 * 1000;
-async function cachedLiveSummary(user, dashboardOnly=false) {
-  const key = ['v5', user.role, user.username, user.department, user.subDepartment, dashboardOnly?'dashboard':'full'].map(value => String(value || '').toLowerCase()).join('|');
-  const now = Date.now();
-  const cached = liveSummaryCache.get(key);
-  if (cached?.value && cached.expiresAt > now) return cached.value;
-  if (cached?.promise) return cached.promise;
-  const promise = liveSummary(user,dashboardOnly).then(value => {
-    liveSummaryCache.set(key, { value, expiresAt: Date.now() + LIVE_SUMMARY_CACHE_MS });
-    liveCacheSet('summary:' + key, value);
-    return value;
-  }).catch(error => {
-    liveSummaryCache.delete(key);
-    const saved = liveCacheGet('summary:' + key);
-    if (saved) { console.warn('[cache] showing the saved summary - ' + error.message); return staleResult(saved.value, saved.savedAt); }
-    return { archivedPages:0, pendingPages:0, archivedFiles:0, pendingFiles:0, totalRecords:0, byDept:{}, byUser:{}, userDepartments:{}, currentUser:{username:user.username,byDept:{},archivedPages:0,archivedFiles:0,pendingPages:0,pendingFiles:0}, byDate:{}, departments:[], locations:[], stale:true, source:'Oracle unavailable', note:error.message };
-  });
-  liveSummaryCache.set(key, { promise });
-  return promise;
-}
-async function liveSummary(user,dashboardOnly=false) {
-  const identity=user;
-  const role=String(identity.role||'User').toUpperCase();
-  const scopeBinds=role==='ADMIN'?{}:{department:identity.department||null};
-  const scope=role==='ADMIN'?'1=1':'(:department IS NOT NULL AND UPPER(TRIM(M.FLD18))=UPPER(TRIM(:department)))';
-  const workflowScope=role==='ADMIN'?'1=1':'LOWER(TRIM(SU.SHORTVALUE))=LOWER(TRIM(:username))';
-  const workflowBinds=role==='ADMIN'?{}:{username:identity.username};
-  const [totalRows,deptRows,userRows,dateRows,pendingRows,dimensionRows,currentUserDeptRows,currentUserPendingRows]=await Promise.all([
-    oracle.query(`SELECT COUNT(*) AS TOTAL_FILES, SUM(CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END) AS ARCHIVED_PAGES FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID WHERE ${scope}`,scopeBinds,1),
-    oracle.query(`SELECT M.FLD18 AS DEPARTMENT, SUM(CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END) AS TOTAL_PAGES FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID WHERE ${scope} GROUP BY M.FLD18 ORDER BY TOTAL_PAGES DESC`,scopeBinds,200),
-    dashboardOnly?Promise.resolve([]):oracle.query(`SELECT D.FLD21 AS USERNAME, M.FLD18 AS DEPARTMENT, SUM(CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END) AS TOTAL_PAGES FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID WHERE ${scope} GROUP BY D.FLD21, M.FLD18 ORDER BY TOTAL_PAGES DESC`,scopeBinds,2000),
-    oracle.query(`SELECT TO_CHAR(TRUNC(F.CREATEDAT),'YYYY-MM-DD') AS ARCHIVE_DATE, SUM(NVL(TO_NUMBER(REGEXP_REPLACE(PG.SHORTVALUE,'[^0-9]','')),0)) AS TOTAL_PAGES FROM DLCFILE@DOC5PROD_DB F JOIN DLCFIELD@DOC5PROD_DB PG ON PG.TO_DLCFILE=F.M_OID AND UPPER(PG.NAME)='PAGE_COUNT' LEFT JOIN DLCFIELD@DOC5PROD_DB SU ON SU.TO_DLCFILE=F.M_OID AND UPPER(SU.NAME)='SCAN_USERNAME' WHERE UPPER(F.MULTILANGLABEL) LIKE '%MANGA STORE%' AND TRUNC(F.CREATEDAT)>=TRUNC(SYSDATE)-90 AND ${workflowScope} GROUP BY TRUNC(F.CREATEDAT) ORDER BY TRUNC(F.CREATEDAT)`,workflowBinds,200),
-    oracle.query(`SELECT COUNT(DISTINCT F.M_OID) AS PENDING_FILES, SUM(NVL(TO_NUMBER(REGEXP_REPLACE(PG.SHORTVALUE,'[^0-9]','')),0)) AS PENDING_PAGES FROM DLCFILE@DOC5PROD_DB F JOIN DLCFIELD@DOC5PROD_DB PG ON PG.TO_DLCFILE=F.M_OID AND UPPER(PG.NAME)='PAGE_COUNT' JOIN DLCFILEUSERDATA@DOC5PROD_DB UD ON UD.TO_DLCFILE=F.M_OID JOIN DLCWORKFLOWSTEP@DOC5PROD_DB WFS ON WFS.ID=UD.LASTWORKFLOWSTEPID LEFT JOIN DLCFIELD@DOC5PROD_DB SU ON SU.TO_DLCFILE=F.M_OID AND UPPER(SU.NAME)='SCAN_USERNAME' WHERE UPPER(F.MULTILANGLABEL) LIKE 'MANGA STORE%' AND F.INCIRCULATION=1 AND WFS.FINISHDATE IS NULL AND ${workflowScope}`,workflowBinds,1),
-    dashboardOnly?Promise.resolve([]):oracle.query(`SELECT DISTINCT M.FLD18 AS DEPARTMENT, D.FLD12 AS LOCATION FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID WHERE ${scope}`,scopeBinds,2000),
-    dashboardOnly?Promise.resolve([]):oracle.query(`SELECT M.FLD18 AS DEPARTMENT, COUNT(*) AS TOTAL_FILES, SUM(CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END) AS ARCHIVED_PAGES FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M JOIN DOC14@EASYARCPROD_DB D ON D.DOCID=M.DOCID WHERE LOWER(TRIM(D.FLD21))=LOWER(TRIM(:username)) GROUP BY M.FLD18`,{username:identity.username},200),
-    dashboardOnly?Promise.resolve([]):oracle.query(`SELECT COUNT(DISTINCT F.M_OID) AS PENDING_FILES, SUM(NVL(TO_NUMBER(REGEXP_REPLACE(PG.SHORTVALUE,'[^0-9]','')),0)) AS PENDING_PAGES FROM DLCFILE@DOC5PROD_DB F JOIN DLCFIELD@DOC5PROD_DB PG ON PG.TO_DLCFILE=F.M_OID AND UPPER(PG.NAME)='PAGE_COUNT' JOIN DLCFILEUSERDATA@DOC5PROD_DB UD ON UD.TO_DLCFILE=F.M_OID JOIN DLCWORKFLOWSTEP@DOC5PROD_DB WFS ON WFS.ID=UD.LASTWORKFLOWSTEPID LEFT JOIN DLCFIELD@DOC5PROD_DB SU ON SU.TO_DLCFILE=F.M_OID AND UPPER(SU.NAME)='SCAN_USERNAME' WHERE UPPER(F.MULTILANGLABEL) LIKE 'MANGA STORE%' AND F.INCIRCULATION=1 AND WFS.FINISHDATE IS NULL AND LOWER(TRIM(SU.SHORTVALUE))=LOWER(TRIM(:username))`,{username:identity.username},1)
-  ]);
-  const byDept=Object.fromEntries(deptRows.map(r=>[r.DEPARTMENT||'N/A',Number(r.TOTAL_PAGES)||0]));
-  const byUser={},userDepartments={};
-  for(const row of userRows.filter(r=>r.USERNAME)){const name=String(row.USERNAME).trim();byUser[name]=(byUser[name]||0)+(Number(row.TOTAL_PAGES)||0);if(row.DEPARTMENT){const values=userDepartments[name]||(userDepartments[name]=[]);if(!values.includes(row.DEPARTMENT))values.push(row.DEPARTMENT);}}
-  const byDate=Object.fromEntries(dateRows.map(r=>[r.ARCHIVE_DATE,Number(r.TOTAL_PAGES)||0]));
-  const totals=totalRows[0]||{};const pending=pendingRows[0]||{};const currentPending=currentUserPendingRows[0]||{};const ownDeptRows=currentUserDeptRows;const currentUser={username:identity.username,byDept:Object.fromEntries(ownDeptRows.map(r=>[r.DEPARTMENT||'N/A',Number(r.TOTAL_PAGES??r.ARCHIVED_PAGES)||0])),archivedPages:ownDeptRows.reduce((sum,r)=>sum+(Number(r.TOTAL_PAGES??r.ARCHIVED_PAGES)||0),0),archivedFiles:ownDeptRows.reduce((sum,r)=>sum+(Number(r.TOTAL_FILES)||0),0),pendingPages:Number(currentPending.PENDING_PAGES)||0,pendingFiles:Number(currentPending.PENDING_FILES)||0};
-  return {archivedPages:Number(totals.ARCHIVED_PAGES)||0,pendingPages:Number(pending.PENDING_PAGES)||0,archivedFiles:Number(totals.TOTAL_FILES)||0,pendingFiles:Number(pending.PENDING_FILES)||0,totalRecords:Number(totals.TOTAL_FILES)||0,byDept,byUser,userDepartments,currentUser,byDate,departments:dashboardOnly?[...new Set(deptRows.map(r=>r.DEPARTMENT).filter(Boolean))].sort():[...new Set(dimensionRows.map(r=>r.DEPARTMENT).filter(Boolean))].sort(),locations:dashboardOnly?[]:[...new Set(dimensionRows.map(r=>r.LOCATION).filter(Boolean))].sort(),snapshot:null,source:'Oracle live data',accessRole:identity.role,userDepartment:identity.department,userSubDepartment:identity.subDepartment,dashboardOnly};
-}
-const liveRecordsCache = new Map();
+// Fast summary, materialized view cache & 5-minute cron job live in fast-summary.js
+const fastSummary = require('./fast-summary').createSummaryService({ oracle, liveCacheGet, liveCacheSet, staleResult });
+const cachedLiveSummary = (user, dashboardOnly = false) => fastSummary.cachedLiveSummary(user, dashboardOnly);
 const LIVE_RECORDS_CACHE_MS = 5 * 60 * 1000;
-function liveRecords(user, params) {
+
+function liveRecords(user, params, opts = {}) {
+  const isAdmin = String(user.role || 'User').toUpperCase() === 'ADMIN';
   const sortedParams=Object.fromEntries(Object.keys(params).sort().map(key=>[key,params[key]]));
-  const key=JSON.stringify([user.role,user.username,user.department,user.subDepartment,sortedParams]);
-  const cached=liveRecordsCache.get(key);
-  if(cached?.value&&cached.expiresAt>Date.now())return Promise.resolve(cached.value);
-  if(cached?.promise)return cached.promise;
+  const scopeUser = isAdmin ? 'admin' : `${user.username}|${user.department}|${user.subDepartment}`;
+  const key='records:'+JSON.stringify([user.role,scopeUser,sortedParams]);
   const hasFilters=Object.entries(params).some(([name,value])=>!['page','perPage','exactCount'].includes(name)&&String(value||'').trim());
   const isBootstrapPage=Number(params.page||1)===1&&!hasFilters;
-  const offlineKey=isBootstrapPage?'records:v4:'+user.role+'|'+user.username+'|'+String(user.department||'').toLowerCase():null;
-  const promise=queryLiveRecords(user,params).then(value=>{liveRecordsCache.set(key,{value,expiresAt:Date.now()+LIVE_RECORDS_CACHE_MS});if(offlineKey)liveCacheSet(offlineKey,value);return value;}).catch(error=>{liveRecordsCache.delete(key);const saved=offlineKey&&liveCacheGet(offlineKey);if(saved){console.warn('[cache] showing the saved records - '+error.message);return staleResult(saved.value,saved.savedAt);}return {records:[],total:0,page:Number(params.page)||1,perPage:Number(params.perPage)||25,hasMore:false,stale:true,source:'Oracle unavailable',note:error.message};});
-  liveRecordsCache.set(key,{promise});
-  return promise;
+  const offlineKey=isBootstrapPage?(isAdmin?'records:v5:admin':'records:v4:'+user.role+'|'+user.username+'|'+String(user.department||'').toLowerCase()):null;
+  return fastSummary.swr(key,LIVE_RECORDS_CACHE_MS,()=>queryLiveRecords(user,params),offlineKey).then(value=>{
+    if(!opts.noPrefetch&&value&&value.hasMore&&!value.stale){const nextParams={...params,page:String((Number(params.page)||1)+1)};const nextKey='records:'+JSON.stringify([user.role,scopeUser,Object.fromEntries(Object.keys(nextParams).sort().map(k=>[k,nextParams[k]]))]);if(!fastSummary.has(nextKey))setImmediate(()=>liveRecords(user,nextParams,{noPrefetch:true}).catch(()=>{}));}
+    return fastSummary.flag(key,value);
+  }).catch(error=>{const saved=offlineKey&&liveCacheGet(offlineKey);if(saved){console.warn('[cache] showing the saved records - '+error.message);return staleResult(saved.value,saved.savedAt);}return {records:[],total:0,page:Number(params.page)||1,perPage:Number(params.perPage)||25,hasMore:false,stale:true,source:'Oracle unavailable',note:error.message};});
 }
+const recordCursors = new Map();
+function rememberCursor(key,docId){ if(!Number.isFinite(docId))return; if(recordCursors.size>=5000)recordCursors.delete(recordCursors.keys().next().value); recordCursors.set(key,docId); }
+function recordsScopeKey(user,params){ const p={...params};delete p.page;delete p.exactCount; return JSON.stringify([user.role,user.username,user.department,user.subDepartment,Object.keys(p).sort().map(k=>[k,p[k]])]); }
+
 async function queryLiveRecords(user, params) {
   const identity=user;
   const page=Math.max(1,Number(params.page)||1),perPage=Math.min(100,Math.max(10,Number(params.perPage)||25));
   const role=String(identity.role||'User').toUpperCase();
-  const binds={pageOffset:(page-1)*perPage,fetchLimit:perPage+1};
+  const useMv=await fastSummary.hasMview('MV_MANGA_ARCHIVE_RECORDS');
+  const scopeKey=recordsScopeKey(user,params);
+  const cursor=page>1?recordCursors.get(scopeKey+'|'+page):undefined;
+  const binds={fetchLimit:perPage+1};
+  if(cursor===undefined)binds.pageOffset=(page-1)*perPage;else binds.cursorDocId=cursor;
   const conditions=[];
   if(role==='ADMIN'){
     const department=clean(params.department,200);
@@ -335,46 +325,75 @@ async function queryLiveRecords(user, params) {
     if(!department)return {records:[],total:0,page,perPage,hasMore:false,source:'Oracle live data'};
     conditions.push('M.FLD18=:userDepartment');binds.userDepartment=department;
   }
+  const locCol=useMv?'M.D_FLD12':'D.FLD12';
+  const subCol=useMv?'M.D_FLD15':'D.FLD15';
+  const usrCol=useMv?'M.D_FLD21':'D.FLD21';
   const filters=[
-    ['location',params.location,'D.FLD12',300],
-    ['folder',params.folder,'M.FLD17',300],
-    ['fromValue',params.from,'M.FLD14',500],
-    ['subDepartment',params.subDepartment,'D.FLD15',200]
+    ['location',params.location,locCol,300,false],
+    ['folder',params.folder,'M.FLD17',300,false],
+    ['fromValue',params.from,'M.FLD14',500,false],
+    ['subDepartment',params.subDepartment,subCol,200,false],
+    ['usernameFilter',params.username,usrCol,150,true]
   ];
-  for(const [key,value,column,max] of filters){const cleaned=clean(value,max);if(cleaned){conditions.push(`${column}=:${key}`);binds[key]=cleaned;}}
+  for(const [key,value,column,max,ci] of filters){const cleaned=clean(value,max);if(cleaned){conditions.push(ci?`LOWER(TRIM(${column}))=LOWER(TRIM(:${key}))`:`${column}=:${key}`);binds[key]=cleaned;}}
   const dateFrom=clean(params.dateFrom,40),dateTo=clean(params.dateTo,40);
   if(dateFrom){conditions.push("M.FLD5>=TO_DATE(:dateFrom,'YYYY-MM-DD')");binds.dateFrom=dateFrom;}
   if(dateTo){conditions.push("M.FLD5<TO_DATE(:dateTo,'YYYY-MM-DD')+1");binds.dateTo=dateTo;}
   const search=clean(params.search,300);
-  if(search){conditions.push("(UPPER(M.FLD16) LIKE '%'||UPPER(:search)||'%' OR UPPER(M.FLD17) LIKE '%'||UPPER(:search)||'%' OR UPPER(D.FLD21) LIKE '%'||UPPER(:search)||'%' OR TO_CHAR(M.DOCID) LIKE '%'||:search||'%')");binds.search=search;}
-  const from=`FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON M.DOCID=D.DOCID`;
+  if(search){conditions.push(`(UPPER(M.FLD16) LIKE '%'||UPPER(:search)||'%' OR UPPER(M.FLD17) LIKE '%'||UPPER(:search)||'%' OR UPPER(${usrCol}) LIKE '%'||UPPER(:search)||'%' OR TO_CHAR(M.DOCID) LIKE '%'||:search||'%')`);binds.search=search;}
+  const from=useMv?`FROM MV_MANGA_ARCHIVE_RECORDS M`:`FROM MA_STORE_SAYYAB_DB_PROD_SA_9@EASYARCPROD_DB M LEFT JOIN DOC14@EASYARCPROD_DB D ON M.DOCID=D.DOCID`;
   const where=conditions.length?`WHERE ${conditions.join(' AND ')}`:'';
-  const selectSql=`SELECT
-      'http://Prod-archive.sngpl.com.pk/experience/?MQ&lc=en&HL=Default&NOB&BS&DR=Unit=Default/Instance=Default/Pool=MANGA_STORE_SAYYAB_DB/Document=Manga_Store_Sayyab.'||M.DOCID AS DOCID_URL,
-      M.DOCID AS REFERENCE, INITCAP(TRIM(REGEXP_REPLACE(LOWER(M.FLD18),'( department| office)$','',1,1,'i'))) AS DEPARTMENT,
-      M.FLD16 AS SUBJECT, M.FLD5 AS ARCHIVE_DATE, M.FLD14 AS FROM_PERSON, M.FLD17 AS FOLDER,
-      M.FLD15 AS SECTION, CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END AS PAGECOUNT,
-      'FLOOR : '||M.FLD10||', RACK : '||M.FLD4||', ROW : '||M.FLD9||', SHELF : '||M.FLD1 AS PHYSICAL_LOCATION,
-      D.FLD15 AS SUB_DEPARTMENT, D.FLD21 AS USERNAME, D.FLD12 AS USER_LOCATION
-    ${from} ${where} OFFSET :pageOffset ROWS FETCH NEXT :fetchLimit ROWS ONLY`;
+  const pageWhere=cursor!==undefined?(where?`${where} AND M.DOCID<:cursorDocId`:'WHERE M.DOCID<:cursorDocId'):where;
+  const urlPrefix='http://Prod-archive.sngpl.com.pk/experience/?MQ&lc=en&HL=Default&NOB&BS&DR=Unit=Default/Instance=Default/Pool=MANGA_STORE_SAYYAB_DB/Document=Manga_Store_Sayyab.';
+  const dCols=useMv?`M.D_FLD15, M.D_FLD21, M.D_FLD12`:`D.FLD15 AS D_FLD15, D.FLD21 AS D_FLD21, D.FLD12 AS D_FLD12`;
+  const innerSql=`SELECT M.DOCID, M.FLD18, M.FLD16, M.FLD5, M.FLD14, M.FLD17, M.FLD15, M.FLD6, M.FLD10, M.FLD4, M.FLD9, M.FLD1, ${dCols} ${from} ${pageWhere} ORDER BY M.DOCID DESC ${cursor!==undefined?'':'OFFSET :pageOffset ROWS '}FETCH NEXT :fetchLimit ROWS ONLY`;
+  const selectSql=`SELECT '${urlPrefix}'||X.DOCID AS DOCID_URL, X.DOCID AS REFERENCE, INITCAP(TRIM(REGEXP_REPLACE(LOWER(X.FLD18),'( department| office)$','',1,1,'i'))) AS DEPARTMENT, X.FLD16 AS SUBJECT, X.FLD5 AS ARCHIVE_DATE, X.FLD14 AS FROM_PERSON, X.FLD17 AS FOLDER, X.FLD15 AS SECTION, CASE WHEN REGEXP_LIKE(TRIM(X.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(X.FLD6)) ELSE 0 END AS PAGECOUNT, 'FLOOR : '||X.FLD10||', RACK : '||X.FLD4||', ROW : '||X.FLD9||', SHELF : '||X.FLD1 AS PHYSICAL_LOCATION, X.D_FLD15 AS SUB_DEPARTMENT, X.D_FLD21 AS USERNAME, X.D_FLD12 AS USER_LOCATION FROM (${innerSql}) X ORDER BY X.DOCID DESC`;
+  const legacySql=`SELECT '${urlPrefix}'||M.DOCID AS DOCID_URL, M.DOCID AS REFERENCE, INITCAP(TRIM(REGEXP_REPLACE(LOWER(M.FLD18),'( department| office)$','',1,1,'i'))) AS DEPARTMENT, M.FLD16 AS SUBJECT, M.FLD5 AS ARCHIVE_DATE, M.FLD14 AS FROM_PERSON, M.FLD17 AS FOLDER, M.FLD15 AS SECTION, CASE WHEN REGEXP_LIKE(TRIM(M.FLD6),'^[0-9]+$') THEN TO_NUMBER(TRIM(M.FLD6)) ELSE 0 END AS PAGECOUNT, 'FLOOR : '||M.FLD10||', RACK : '||M.FLD4||', ROW : '||M.FLD9||', SHELF : '||M.FLD1 AS PHYSICAL_LOCATION, ${subCol} AS SUB_DEPARTMENT, ${usrCol} AS USERNAME, ${locCol} AS USER_LOCATION ${from} ${where} OFFSET :pageOffset ROWS FETCH NEXT :fetchLimit ROWS ONLY`;
+  const countBinds=Object.fromEntries(Object.entries(binds).filter(([key])=>!['pageOffset','fetchLimit','cursorDocId'].includes(key)));
+  const legacyBinds={...countBinds,pageOffset:(page-1)*perPage,fetchLimit:perPage+1};
+  const pageQuery=oracle.query(selectSql,binds,perPage+1).catch(error=>{
+    if(!/ORA-0(0904|0900|0923|0933|0907|0936|1036|1008)/.test(String(error.message||'')))throw error;
+    console.warn('[records] fast query form rejected ('+String(error.message).split('\n')[0]+') - using the previous form');
+    return oracle.query(legacySql,legacyBinds,perPage+1);
+  });
   const [rows,countRows]=await Promise.all([
-    oracle.query(selectSql,binds,perPage+1),
-    params.exactCount==='1'?oracle.query(`SELECT COUNT(*) AS TOTAL ${from} ${where}`,Object.fromEntries(Object.entries(binds).filter(([key])=>!['pageOffset','fetchLimit'].includes(key))),1):Promise.resolve(null)
+    pageQuery,
+    params.exactCount==='1'?oracle.query(`SELECT COUNT(*) AS TOTAL ${from} ${where}`,countBinds,1):Promise.resolve(null)
   ]);
-  const hasMore=rows.length>perPage;const pageRows=rows.slice(0,perPage);const total=countRows?Number(countRows[0]?.TOTAL)||0:(hasMore?page*perPage+1:(page-1)*perPage+pageRows.length);
-  return {records:pageRows.map(r=>({id:String(r.REFERENCE),reference:String(r.REFERENCE||''),archiveUrl:r.DOCID_URL,subject:r.SUBJECT||'',date:r.ARCHIVE_DATE?new Date(r.ARCHIVE_DATE).toISOString().slice(0,10):'',folder:r.FOLDER||'',from:r.FROM_PERSON||'',pageCount:Number(r.PAGECOUNT)||0,department:r.DEPARTMENT||'',subDepartment:r.SUB_DEPARTMENT||r.SECTION||'',location:r.PHYSICAL_LOCATION||'',username:r.USERNAME||'',userLocation:r.USER_LOCATION||'',status:'archived'})),total,page,perPage,hasMore,source:'Oracle live data'};
+  const hasMore=rows.length>perPage;const pageRows=rows.slice(0,perPage);
+  if(hasMore&&pageRows.length){rememberCursor(scopeKey+'|'+(page+1),Number(pageRows[pageRows.length-1].REFERENCE));}const total=countRows?Number(countRows[0]?.TOTAL)||0:(hasMore?page*perPage+1:(page-1)*perPage+pageRows.length);
+  return {records:pageRows.map(r=>({id:String(r.REFERENCE),reference:String(r.REFERENCE||''),archiveUrl:r.DOCID_URL,subject:r.SUBJECT||'',date:r.ARCHIVE_DATE?new Date(r.ARCHIVE_DATE).toISOString().slice(0,10):'',folder:r.FOLDER||'',from:r.FROM_PERSON||'',pageCount:Number(r.PAGECOUNT)||0,department:r.DEPARTMENT||'',subDepartment:r.SUB_DEPARTMENT||r.SECTION||'',location:r.PHYSICAL_LOCATION||'',username:r.USERNAME||'',userLocation:r.USER_LOCATION||'',status:'archived'})),total,page,perPage,hasMore,source:'Oracle live data',mvBacked:useMv};
 }
 
 function cachedLoginData(user) {
   if(!oracle.enabled())return null;
-  const recordsKey='records:v4:'+user.role+'|'+user.username+'|'+String(user.department||'').toLowerCase();
-  const records=liveCacheGet(recordsKey);
-  const role=String(user.role||'User').toLowerCase();
-  const summaryKey='summary:'+['v5',user.role,user.username,user.department,user.subDepartment,'dashboard'].map(value=>String(value||'').toLowerCase()).join('|');
-  const summary=liveCacheGet(summaryKey);
-  return {records:records?.value||null,recordsSavedAt:records?.savedAt||null,summary:summary?.value||null};
+  const isAdmin = String(user.role || 'User').toUpperCase() === 'ADMIN';
+  const recordsKey = isAdmin ? 'records:v5:admin' : 'records:v4:'+user.role+'|'+user.username+'|'+String(user.department||'').toLowerCase();
+  const records = liveCacheGet(recordsKey) || (isAdmin ? liveCacheGet('records:v4:Admin|'+user.username+'|'+String(user.department||'').toLowerCase()) : null);
+  const summaryKey = isAdmin
+    ? 'summary:v6|admin|full'
+    : 'summary:'+[ 'v6', user.role, user.username, user.department, user.subDepartment, 'full' ].map(v=>String(v||'').toLowerCase()).join('|');
+  const summary = liveCacheGet(summaryKey)
+    || liveCacheGet('summary:v6|admin|dashboard')
+    || liveCacheGet('summary:'+[ 'v5', user.role, user.username, user.department, user.subDepartment, 'full' ].map(v=>String(v||'').toLowerCase()).join('|'))
+    || liveCacheGet('summary:'+[ 'v5', user.role, user.username, user.department, user.subDepartment, 'dashboard' ].map(v=>String(v||'').toLowerCase()).join('|'));
+  const pendingUsersKey = 'pending-users:v1:' + (isAdmin ? 'admin' : [user.role, user.department].map(v=>String(v||'').toLowerCase()).join('|'));
+  const pendingFilesKey = 'pending-files:v2:' + (isAdmin ? 'admin' : [user.role, user.department].map(v=>String(v||'').toLowerCase()).join('|'));
+  const archiveBreakdownKey = 'archive-breakdown:v1:' + (isAdmin ? 'admin' : [user.role, user.department].map(v=>String(v||'').toLowerCase()).join('|'));
+  return {
+    records: records?.value || null,
+    recordsSavedAt: records?.savedAt || null,
+    summary: summary?.value || null,
+    pendingUsers: liveCacheGet(pendingUsersKey)?.value || null,
+    pendingFiles: liveCacheGet(pendingFilesKey)?.value || null,
+    archiveBreakdown: liveCacheGet(archiveBreakdownKey)?.value || null
+  };
 }
-function setSessionCookie(res, sid) { const secure=process.env.NODE_ENV==='production'?'; Secure':''; res.setHeader('Set-Cookie', `ma_session=${encodeURIComponent(sid)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200${secure}`); }
+function setSessionCookie(res, sid, req) {
+  const isHttps = !!(req?.socket?.encrypted || String(req?.headers?.['x-forwarded-proto'] || '').toLowerCase() === 'https');
+  const secure = isHttps ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `ma_session=${encodeURIComponent(sid)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200${secure}`);
+}
 
 async function api(req, res, url) {
   const route = url.pathname;
@@ -398,27 +417,46 @@ async function api(req, res, url) {
       }
       if(!valid)return send(res,401,{error:'Username or password is incorrect.'});
       user=rememberLiveUser(mapped);
+      fastSummary.warmUser(user,[()=>liveDepartmentSummary(user),()=>liveRecords(user,{page:'1',perPage:'10'}),()=>liveRecords(user,{page:'1',perPage:'25'})]);
     } else {
       const localName=username.toLowerCase(); user=store.users.find(u=>u.username.toLowerCase()===localName);
       if(!user||!passwordMatches(password,user.passwordHash))return send(res,401,{error:'Username or password is incorrect.'});
     }
-    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); setSessionCookie(res,sid); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
+    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); setSessionCookie(res,sid,req); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
   }
   if (route === '/api/logout' && req.method === 'POST') { const sid=cookieValue(req,'ma_session'); sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ok:true}); }
   const auth=requireSession(req,res); if (!auth) return; const { user }=auth;
   if(oracle.enabled()) { const identity=await liveIdentity(user); Object.assign(user,{role:identity.role,department:identity.department,subDepartment:identity.subDepartment}); }
-  if (route==='/api/data-status' && req.method==='GET') return send(res,200,await oracle.status());
+  if (route==='/api/data-status' && req.method==='GET') {
+    const status = await fastSummary.swr('oracle:data-status', 60 * 1000, () => oracle.status());
+    return send(res, 200, status);
+  }
+  if (route==='/api/cron-status' && req.method==='GET') return send(res, 200, fastSummary.cronStatus());
+  if (route==='/api/cron-refresh' && req.method==='POST') {
+    if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can refresh materialized views.' });
+    const b = await parseBody(req).catch(() => ({}));
+    const status = await fastSummary.runCronNow({ refreshOracleMviews: b.refreshMviews !== false });
+    return send(res, 200, status);
+  }
   if (oracle.enabled()) {
+    if (req.method!=='GET'&&(route.startsWith('/api/movements')||route.startsWith('/api/users'))){const pre=route.startsWith('/api/movements')?'movements:':'users:';fastSummary.invalidate(pre);res.once('finish',()=>fastSummary.invalidate(pre));}
     if (route==='/api/department-summary' && req.method==='GET') return send(res,200,await liveDepartmentSummary(user));
     if (route==='/api/dimensions' && req.method==='GET') return send(res,200,await liveDimensions(user));
-    if (route==='/api/summary' && req.method==='GET') return send(res,200,await cachedLiveSummary(user,url.searchParams.get('view')==='dashboard'));
+    if (route==='/api/pending-pages' && req.method==='GET') return send(res,200,await fastSummary.pendingUsers(user,{scope:url.searchParams.get('scope')==='mine'?'mine':'all'}));
+    if (route==='/api/pending-files' && req.method==='GET') return send(res,200,await fastSummary.pendingFiles(user,{scope:url.searchParams.get('scope')==='mine'?'mine':'all',includeZero:url.searchParams.get('includeZero')==='1'}));
+    if (route==='/api/archive-breakdown' && req.method==='GET') return send(res,200,await fastSummary.archiveBreakdown(user,{scope:url.searchParams.get('scope')==='mine'?'mine':'all'}));
+    if (route==='/api/summary' && req.method==='GET') {
+      const part=url.searchParams.get('part');
+      if(part&&fastSummary.SUMMARY_PARTS.includes(part))return send(res,200,await fastSummary.summaryPartResponse(user,part));
+      return send(res,200,await cachedLiveSummary(user,url.searchParams.get('view')==='dashboard'));
+    }
     if (route==='/api/records' && req.method==='GET') return send(res,200,await liveRecords(user,Object.fromEntries(url.searchParams)));
     if ((route==='/api/records' && req.method!=='GET') || (/^\/api\/records\/\d+$/.test(route) && req.method!=='GET') || route==='/api/import/csv') return send(res,403,{error:'Archive records are owned by the linked archive database and are read-only in this app.'});
     if (route==='/api/users' && req.method==='GET') {
       if(user.role!=='Admin')return send(res,403,{error:'Only administrators can view application users.'});
       const cols=await mangaUserColumns();const subColumn=cols.has('SUB_DEPARTMENT')?'SUB_DEPARTMENT':cols.has('SECTION')?'SECTION':null;const locationColumn=cols.has('LOCATION')?'LOCATION':null;
       const projection=[`USER_ID AS ID`,`USERNAME`,`ROLE`,`DEPARTMENT`,subColumn?`${subColumn} AS SUB_DEPARTMENT`:`NULL AS SUB_DEPARTMENT`,locationColumn?`${locationColumn} AS LOCATION`:`NULL AS LOCATION`].join(', ');
-      const rows=await oracle.query(`SELECT ${projection} FROM MANGA_USERS ORDER BY USERNAME`,{},2000);
+      const rows=await fastSummary.swr('users:list',30*1000,()=>oracle.query(`SELECT ${projection} FROM MANGA_USERS ORDER BY USERNAME`,{},2000));
       return send(res,200,{users:rows.map(r=>({id:r.ID,username:r.USERNAME,name:r.USERNAME,role:r.ROLE||'User',department:r.DEPARTMENT||'',subDepartment:r.SUB_DEPARTMENT||'',location:r.LOCATION||''}))});
     }
     if(route==='/api/users'&&req.method==='POST'){
@@ -432,7 +470,7 @@ async function api(req, res, url) {
       if(user.role!=='Admin')return send(res,403,{error:'Only administrators can manage users.'});const id=Number(liveUserMatch[1]),rows=await oracle.query(`SELECT USERNAME FROM MANGA_USERS WHERE USER_ID=:id`,{id},1);if(!rows.length)return send(res,404,{error:'User not found.'});if(String(rows[0].USERNAME).toLowerCase()===user.username.toLowerCase())return send(res,400,{error:'You cannot delete the user account you are signed in with.'});await oracle.execute(`DELETE FROM MANGA_USERS WHERE USER_ID=:id`,{id});liveIdentityCache.delete(String(rows[0].USERNAME).toLowerCase());store.users=store.users.filter(u=>u.username.toLowerCase()!==String(rows[0].USERNAME).toLowerCase());saveStore();return send(res,200,{ok:true});
     }
     if(route==='/api/movements'&&req.method==='GET'){
-      const cols=await fileTrackingColumns();const rows=await oracle.query(`SELECT ID, USER_NAME, FILE_NAME, FILE_TIME_IN, FILE_TIME_OUT, PAGE_COUNT, FILE_HANDOVER, CREATED_ON, ${cols.has('REMARKS')?'REMARKS':'NULL AS REMARKS'} FROM FILE_TRACKING ORDER BY CREATED_ON DESC`,{},500);
+      const cols=await fileTrackingColumns();const rows=await fastSummary.swr('movements:list',15*1000,()=>oracle.query(`SELECT ID, USER_NAME, FILE_NAME, FILE_TIME_IN, FILE_TIME_OUT, PAGE_COUNT, FILE_HANDOVER, CREATED_ON, ${cols.has('REMARKS')?'REMARKS':'NULL AS REMARKS'} FROM FILE_TRACKING ORDER BY CREATED_ON DESC`,{},500));
       return send(res,200,{supportsRemarks:cols.has('REMARKS'),movements:rows.map(r=>({id:Number(r.ID),recordId:null,fileName:r.FILE_NAME||'',username:r.USER_NAME||'',userName:r.USER_NAME||'',fileTimeIn:r.FILE_TIME_IN||'',fileTimeOut:r.FILE_TIME_OUT||'',action:r.FILE_TIME_OUT?'OUT':'IN',time:r.FILE_TIME_OUT||r.FILE_TIME_IN||r.CREATED_ON,handover:r.FILE_HANDOVER||'',pageCount:Number(r.PAGE_COUNT)||0,remarks:r.REMARKS||''}))});
     }
     if(route==='/api/movements'&&req.method==='POST'){
@@ -466,6 +504,45 @@ async function api(req, res, url) {
     const visible=recordsForUser(user,store.records); const computed=summarize(visible);
     return send(res,200,{...computed, snapshot:user.role==='Admin'?store.snapshot:null, departments:[...new Set(store.records.map(r=>r.department).filter(Boolean))].sort(), locations:[...new Set(store.records.map(r=>r.location).filter(Boolean))].sort()});
   }
+  if (route === '/api/pending-pages' && req.method==='GET') {
+    const mine = url.searchParams.get('scope') === 'mine';
+    const pending = recordsForUser(user, store.records).filter(r => r.status === 'pending' && Number(r.pageCount) > 0 && (!mine || String(r.username || '').toLowerCase() === String(user.username || '').toLowerCase()));
+    const byUser = new Map();
+    for (const r of pending) {
+      const key = `${r.username || 'unassigned'}|${r.department || 'N/A'}`;
+      const row = byUser.get(key) || { pendingUserId: r.username || 'unassigned', pendingWithUser: r.username || 'Unassigned', departmentName: r.department || 'N/A', location: r.location || '—', pendingFilesCount: 0, assignedDate: r.date || '—', lastChangeDate: r.date || '—', daysPending: 1, totalPendingPageCount: 0 };
+      row.pendingFilesCount += 1;
+      row.totalPendingPageCount += Number(r.pageCount) || 0;
+      byUser.set(key, row);
+    }
+    const rows = [...byUser.values()];
+    return send(res, 200, { rows, totalUsers: rows.length, totalFiles: pending.length, totalPages: rows.reduce((s, x) => s + x.totalPendingPageCount, 0), scope: mine ? 'mine' : 'all', mvBacked: false, generatedAt: new Date().toISOString() });
+  }
+  if (route === '/api/pending-files' && req.method==='GET') {
+    const mine = url.searchParams.get('scope') === 'mine';
+    const includeZero = url.searchParams.get('includeZero') === '1';
+    const base = recordsForUser(user, store.records).filter(r => r.status === 'pending' && (!mine || String(r.username || '').toLowerCase() === String(user.username || '').toLowerCase()));
+    const withPages = base.filter(r => Number(r.pageCount) > 0);
+    const selected = includeZero ? base : withPages;
+    const files = selected.map(r => ({ mOid: r.id, fileName: r.subject, title: r.subject, folderName: r.folder || '—', documentDepartment: r.department || 'N/A', departmentName: r.department || 'N/A', pendingUserId: r.username, pendingWithUser: r.username || 'Unassigned', location: r.location || '—', assignedDate: r.date || '—', assignedDatetime: r.date || '—', daysPending: 1, pageCount: Number(r.pageCount) || 0, isMangaPrefix: true }));
+    return send(res, 200, { files, totalFiles: files.length, withPagesCount: withPages.length, inCirculationTotal: base.length, totalPages: files.reduce((s, f) => s + f.pageCount, 0), scope: mine ? 'mine' : 'all', mvBacked: false, generatedAt: new Date().toISOString() });
+  }
+  if (route === '/api/archive-breakdown' && req.method==='GET') {
+    const mine = url.searchParams.get('scope') === 'mine';
+    const archived = recordsForUser(user, store.records).filter(r => r.status !== 'pending' && (!mine || String(r.username || '').toLowerCase() === String(user.username || '').toLowerCase()));
+    const deptMap = new Map(), folderMap = new Map(), userMap = new Map();
+    for (const r of archived) {
+      const p = Number(r.pageCount) || 0;
+      const d = deptMap.get(r.department || 'N/A') || { department: r.department || 'N/A', pages: 0, files: 0, folderCount: 0 };
+      d.pages += p; d.files += 1; deptMap.set(d.department, d);
+      const fk = `${r.department || 'N/A'}|||${r.folder || 'Unassigned'}`;
+      const f = folderMap.get(fk) || { department: r.department || 'N/A', folder: r.folder || 'Unassigned', pages: 0, files: 0, firstDate: r.date || '—', lastDate: r.date || '—' };
+      f.pages += p; f.files += 1; folderMap.set(fk, f);
+      const u = userMap.get(r.username || 'Unassigned') || { username: r.username || 'Unassigned', department: r.department || '—', pages: 0, files: 0 };
+      u.pages += p; u.files += 1; userMap.set(u.username, u);
+    }
+    return send(res, 200, { totalPages: archived.reduce((s, r) => s + (Number(r.pageCount) || 0), 0), totalFiles: archived.length, departmentCount: deptMap.size, folderCount: folderMap.size, userCount: userMap.size, byDepartment: [...deptMap.values()], byFolder: [...folderMap.values()], byUser: [...userMap.values()], scope: mine ? 'mine' : 'all', username: mine ? user.username : null, mvBacked: false, generatedAt: new Date().toISOString() });
+  }
   if (route === '/api/records' && req.method==='GET') {
     const visible=recordsForUser(user,store.records).filter(r=>matchesFilters(r,Object.fromEntries(url.searchParams)));
     const page=Math.max(1,Number(url.searchParams.get('page'))||1), perPage=Math.min(100,Math.max(10,Number(url.searchParams.get('perPage'))||25)), start=(page-1)*perPage;
@@ -490,11 +567,77 @@ async function api(req, res, url) {
 }
 function normalizeRecord(b,id) { return { id, subject:clean(b.subject,1000), date:clean(b.date,40), folder:clean(b.folder,300), from:clean(b.from,500), pageCount:Math.max(0,Number(b.pageCount)||0), department:clean(b.department,200)||'N/A', subDepartment:clean(b.subDepartment,200), location:clean(b.location,300), username:clean(b.username,150), section:clean(b.section||b.subDepartment,200), status:b.status==='pending'?'pending':'archived', reference:clean(b.reference,150), createdAt:b.createdAt||new Date().toISOString() }; }
 
-const server=http.createServer(async(req,res)=>{
+let httpsActive = false;
+async function handleRequest(req, res) {
+  if (httpsActive && !req.socket?.encrypted) {
+    const hostHeader = String(req.headers.host || '').split(':')[0].toLowerCase();
+    if (APP_HOSTNAME && hostHeader === APP_HOSTNAME.toLowerCase()) {
+      res.writeHead(301, { Location: `https://${APP_HOSTNAME}${req.url || '/'}` });
+      res.end();
+      return;
+    }
+  }
   const url=new URL(req.url,'http://localhost');
-    if(url.pathname.startsWith('/api/')) { try { await api(req,res,url); } catch(e) { if(!res.headersSent){const oracleError=/^(?:ORA|NJS|DPI|SP2)-\d{4,5}\b|^(?:Oracle|TNS_ADMIN|SQL\*Plus)\b/.test(String(e.message||''));send(res,e.status||500,{error:e.status?e.message:oracleError?e.message:'The server could not complete the request.'});} else res.destroy(); if(!e.status){const msg=String(e.message||''); if(/^(?:ORA|NJS|DPI|SP2)-\d{4,5}\b|^(?:Oracle|TNS_ADMIN|SQL\*Plus)\b/.test(msg)) console.warn(`[oracle] ${msg}`); else console.error(e);} } return; }
+  if(url.pathname.startsWith('/api/')) { try { await api(req,res,url); } catch(e) { if(!res.headersSent){const oracleError=/^(?:ORA|NJS|DPI|SP2)-\d{4,5}\b|^(?:Oracle|TNS_ADMIN|SQL\*Plus)\b/.test(String(e.message||''));send(res,e.status||500,{error:e.status?e.message:oracleError?e.message:'The server could not complete the request.'});} else res.destroy(); if(!e.status){const msg=String(e.message||''); if(/^(?:ORA|NJS|DPI|SP2)-\d{4,5}\b|^(?:Oracle|TNS_ADMIN|SQL\*Plus)\b/.test(msg)) console.warn(`[oracle] ${msg}`); else console.error(e);} } return; }
   let file; try { file=path.resolve(PUBLIC,url.pathname==='/'?'index.html':`.${decodeURIComponent(url.pathname)}`); } catch { res.writeHead(400);res.end('Bad request');return; }
   const relative=path.relative(PUBLIC,file); if(relative.startsWith('..')||path.isAbsolute(relative)){res.writeHead(403);res.end('Forbidden');return;}
   fs.readFile(file,(err,data)=>{if(err){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});res.end('Not found');return;}res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'});res.end(data);});
+}
+
+const server = http.createServer(handleRequest);
+
+function loadTlsOptions() {
+  try {
+    if (SSL_CERT_PATH && SSL_KEY_PATH && fs.existsSync(SSL_CERT_PATH) && fs.existsSync(SSL_KEY_PATH)) {
+      return { cert: fs.readFileSync(SSL_CERT_PATH), key: fs.readFileSync(SSL_KEY_PATH) };
+    }
+    if (SSL_PFX_PATH && fs.existsSync(SSL_PFX_PATH)) {
+      return { pfx: fs.readFileSync(SSL_PFX_PATH), passphrase: SSL_PFX_PASSPHRASE };
+    }
+  } catch (e) {
+    console.warn('[https] Could not load TLS certificate:', e.message);
+  }
+  return null;
+}
+
+function lanUrls(port) {
+  const urls = [`http://localhost:${port}`];
+  if (APP_HOSTNAME) urls.push(`${httpsActive ? 'https' : 'http'}://${APP_HOSTNAME}`);
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const addr of list || []) {
+      if (addr.family === 'IPv4' && !addr.internal && !addr.address.startsWith('169.254.')) {
+        urls.push(`http://${addr.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
+
+const tlsOpts = loadTlsOptions();
+if (tlsOpts) {
+  try {
+    const httpsServer = https.createServer(tlsOpts, handleRequest);
+    httpsServer.listen(HTTPS_PORT, '0.0.0.0', () => {
+      httpsActive = true;
+      console.log(`Manga Archive HTTPS is listening on port ${HTTPS_PORT} -> https://${APP_HOSTNAME}`);
+    });
+    httpsServer.on('error', err => console.warn('[https] HTTPS listener error:', err.message));
+  } catch (e) {
+    console.warn('[https] Could not start HTTPS server:', e.message);
+  }
+}
+
+server.listen(PORT,'0.0.0.0',()=>{
+  console.log(`Manga Archive is listening on port ${PORT} (all network interfaces)`);
+  for (const u of lanUrls(PORT)) console.log(`  -> ${u}`);
+  if (oracle.enabled()) {
+    oracle.warmPool().catch(() => {});
+    const sysAdmin = { role: 'Admin', username: 'admin', department: '', subDepartment: '' };
+    fastSummary.startCron([
+      () => liveRecords(sysAdmin, { page: '1', perPage: '10' }),
+      () => liveRecords(sysAdmin, { page: '1', perPage: '25' }),
+      () => fastSummary.swr('oracle:data-status', 60 * 1000, () => oracle.status())
+    ]);
+  }
 });
-server.listen(PORT,'0.0.0.0',()=>console.log(`Manga Archive is listening on port ${PORT} (all network interfaces)`));

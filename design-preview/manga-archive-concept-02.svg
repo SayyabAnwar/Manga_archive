@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1024" viewBox="0 0 1440 1024">
+ <defs>
+  <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1c4038"/><stop offset="1" stop-color="#102c29"/></linearGradient>
+  <linearGradient id="glow" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#df9368"/><stop offset="1" stop-color="#bc6949"/></linearGradient>
+  <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="7" stdDeviation="14" flood-color="#26352e" flood-opacity=".10"/></filter>
+  <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#ffffff" opacity=".13"/></pattern>
+  <style>text{font-family:Inter,'Segoe UI',Arial,sans-serif;fill:#23352f}.muted{fill:#838f87}.white{fill:#fff}.nav{fill:#c3d0c7}.small{font-size:12px}.tiny{font-size:10px}.body{font-size:13px}.bold{font-weight:700}.semi{font-weight:600}.caps{font-size:10px;font-weight:700;letter-spacing:1.5px}</style>
+ </defs>
+ <rect width="1440" height="1024" fill="#f3f1eb"/>
+ <!-- navigation -->
+ <rect width="248" height="1024" fill="#162c27"/>
+ <rect x="25" y="24" width="42" height="42" rx="13" fill="url(#glow)"/>
+ <path d="M37 36h15v19H37z M41 32h15v19" fill="none" stroke="#fff8f2" stroke-width="1.8" stroke-linejoin="round"/>
+ <text x="80" y="43" class="white bold" font-size="16">MANGA ARCHIVE</text><text x="80" y="59" fill="#9aada2" font-size="9" letter-spacing="1.5">RECORDS, IN THEIR PLACE</text>
+ <text x="27" y="121" fill="#72887d" class="caps">YOUR WORKSPACE</text>
+ <rect x="15" y="139" width="218" height="46" rx="10" fill="#29443a"/><rect x="15" y="150" width="3" height="24" rx="2" fill="#e29a70"/>
+ <path d="M33 153h16v15H33z M37 149h16v15" fill="none" stroke="#e7a27b" stroke-width="1.6"/><text x="63" y="167" class="white semi body">Overview</text>
+ <g class="nav"><path d="M34 208h16v16H34z M38 204h16v16" fill="none" stroke="#b8c8be" stroke-width="1.5"/><text x="63" y="221" class="nav body">All records</text>
+  <circle cx="42" cy="265" r="8" fill="none" stroke="#b8c8be" stroke-width="1.5"/><path d="M42 260v5l4 2" fill="none" stroke="#b8c8be" stroke-width="1.5"/><text x="63" y="269" class="nav body">Progress reports</text>
+  <path d="M34 301h16v18H34z M38 297h16v18" fill="none" stroke="#b8c8be" stroke-width="1.5"/><text x="63" y="315" class="nav body">File movement</text>
+  <circle cx="39" cy="359" r="7" fill="none" stroke="#b8c8be" stroke-width="1.5"/><circle cx="48" cy="363" r="5" fill="none" stroke="#b8c8be" stroke-width="1.5"/><text x="63" y="363" class="nav body">Department records</text>
+  <circle cx="40" cy="411" r="7" fill="none" stroke="#b8c8be" stroke-width="1.5"/><path d="m45 416 7 7" stroke="#b8c8be" stroke-width="1.5"/><text x="63" y="415" class="nav body">Extended search</text></g>
+ <line x1="26" y1="452" x2="222" y2="452" stroke="#fff" opacity=".12"/>
+ <text x="27" y="482" fill="#72887d" class="caps">MANAGE</text>
+ <g class="nav"><circle cx="41" cy="519" r="7" fill="none" stroke="#b8c8be" stroke-width="1.5"/><path d="M41 506v5m0 16v5m-13-13h5m16 0h5" stroke="#b8c8be" stroke-width="1.4"/><text x="63" y="523" class="nav body">User management</text></g>
+ <rect x="19" y="913" width="210" height="79" rx="12" fill="#203a32"/>
+ <circle cx="45" cy="941" r="13" fill="#244d40"/><circle cx="45" cy="941" r="5" fill="#71d2a8"/>
+ <text x="68" y="939" class="white semi small">Connected to archive</text><text x="68" y="958" fill="#9eb2a6" class="tiny">Oracle · live records</text><path d="M35 975h155" stroke="#547266" opacity=".6"/>
+ <text x="26" y="1010" fill="#72887d" class="tiny">SECURE WORKSPACE  ·  V1.0</text>
+ <!-- topbar -->
+ <rect x="248" width="1192" height="72" fill="#fbfaf7"/><line x1="248" y1="71.5" x2="1440" y2="71.5" stroke="#e6e5de"/>
+ <text x="284" y="42" class="muted small">Manga Archive</text><text x="379" y="42" class="muted small">/</text><text x="396" y="42" class="semi small">Overview</text>
+ <rect x="1000" y="17" width="224" height="39" rx="9" fill="#f2f1ec" stroke="#e7e5dd"/><circle cx="1021" cy="36" r="6" fill="none" stroke="#839087" stroke-width="1.5"/><path d="m1026 41 5 5" stroke="#839087" stroke-width="1.5"/><text x="1040" y="40" class="muted small">Search records</text><text x="1192" y="40" class="muted tiny">⌘ K</text>
+ <circle cx="1262" cy="36" r="18" fill="#f0eee8"/><path d="M1258 37c0-5 2-8 5-8s5 3 5 8l2 3h-14z M1261 44h4" fill="none" stroke="#65756b" stroke-width="1.4"/>
+ <circle cx="1317" cy="36" r="18" fill="#ead6c9"/><text x="1310" y="40" font-size="11" class="bold" fill="#704f40">SA</text><text x="1345" y="34" class="semi small">Sayyab Anwar</text><text x="1345" y="49" class="muted tiny">Administrator</text><path d="m1410 34 4 4 4-4" fill="none" stroke="#7f8d83" stroke-width="1.5"/>
+ <!-- heading -->
+ <text x="284" y="117" fill="#b57454" class="caps">MONDAY, JUNE 2, 2026</text>
+ <text x="284" y="156" font-size="29" font-weight="700" letter-spacing="-.6">Good morning, Sayyab.</text>
+ <text x="284" y="181" class="muted body">Your archive is in good shape. Here’s the latest across your records.</text>
+ <rect x="1252" y="119" width="164" height="42" rx="9" fill="#b66d4e"/><path d="M1272 140h15m-7-7v15" stroke="#fff" stroke-width="1.7"/><text x="1296" y="145" class="white semi small">Add new record</text>
+ <!-- hero card -->
+ <rect x="284" y="208" width="1132" height="211" rx="16" fill="url(#hero)"/>
+ <rect x="284" y="208" width="1132" height="211" rx="16" fill="url(#dots)"/>
+ <circle cx="1042" cy="180" r="190" fill="#71b39a" opacity=".08"/><circle cx="1363" cy="403" r="193" fill="#dd9b72" opacity=".08"/>
+ <text x="318" y="248" fill="#b4cbbd" class="caps">THE ARCHIVE, AT A GLANCE</text>
+ <text x="318" y="292" class="white bold" font-size="27">Every record has a place.</text>
+ <text x="318" y="319" fill="#b8ccc0" font-size="13">Find what you need, follow file movement, and keep work flowing.</text>
+ <rect x="318" y="344" width="164" height="43" rx="9" fill="#e5a17a"/><text x="338" y="371" class="white semi small">Explore records</text><path d="M458 360l5 5-5 5" fill="none" stroke="#fff" stroke-width="1.5"/>
+ <text x="510" y="371" fill="#c0d0c4" class="semi small">View progress report  →</text>
+ <!-- decorative filing illustration -->
+ <g transform="translate(922 235)">
+   <ellipse cx="207" cy="146" rx="213" ry="25" fill="#0c211d" opacity=".28"/>
+   <path d="M39 52h114l20 18h153v84H39z" fill="#bb704f"/>
+   <path d="M30 68h286v87H30z" fill="#e1a27c"/>
+   <path d="M55 81h232v60H55z" fill="#f2d4bc"/>
+   <path d="M75 91h155v42H75z" fill="#f8eee2"/><path d="M86 101h86m-86 8h121m-121 8h104" stroke="#c0a992" stroke-width="2" opacity=".9"/>
+   <path d="M68 76h205" stroke="#fff" opacity=".45" stroke-width="2"/>
+   <g transform="translate(174 -5) rotate(7)"><rect width="108" height="139" rx="5" fill="#f7f1e6"/><rect x="13" y="13" width="82" height="5" rx="2.5" fill="#416354"/><rect x="13" y="28" width="63" height="3" rx="1.5" fill="#b8b6a9"/><rect x="13" y="38" width="76" height="3" rx="1.5" fill="#cfcdc1"/><rect x="13" y="51" width="82" height="50" rx="3" fill="#e5eee6"/><path d="M22 88l18-18 13 12 15-21 19 27z" fill="#7caa91"/><circle cx="70" cy="63" r="5" fill="#e3a079"/><rect x="13" y="111" width="47" height="4" rx="2" fill="#c3b7a5"/><rect x="13" y="121" width="67" height="4" rx="2" fill="#d0c8ba"/></g>
+   <g transform="translate(275 31) rotate(-8)"><rect width="98" height="127" rx="5" fill="#faf5eb"/><rect x="12" y="14" width="72" height="5" rx="2.5" fill="#b86d4f"/><rect x="12" y="29" width="61" height="3" rx="1.5" fill="#beb9ad"/><rect x="12" y="40" width="74" height="3" rx="1.5" fill="#d0c9ba"/><rect x="12" y="54" width="70" height="3" rx="1.5" fill="#d0c9ba"/><rect x="12" y="70" width="51" height="36" rx="3" fill="#f0dfd2"/><path d="M19 98l12-14 10 9 9-15 12 20z" fill="#d99c78"/></g>
+   <path d="M18 155h343" stroke="#9c7058" stroke-width="3" opacity=".8"/>
+ </g>
+ <!-- stats -->
+ <g filter="url(#sh)"><rect x="284" y="443" width="267" height="115" rx="13" fill="#fffefa"/><rect x="563" y="443" width="267" height="115" rx="13" fill="#fffefa"/><rect x="842" y="443" width="267" height="115" rx="13" fill="#fffefa"/><rect x="1121" y="443" width="295" height="115" rx="13" fill="#fffefa"/></g>
+ <rect x="302" y="461" width="34" height="34" rx="10" fill="#f5e7dd"/><path d="M312 469h13v17h-13z M316 465h13v17" fill="none" stroke="#b87655" stroke-width="1.4"/><text x="347" y="477" class="muted caps">ARCHIVED PAGES</text><text x="302" y="530" font-size="27" class="bold">128,450</text><text x="436" y="529" fill="#3c9873" class="semi small">↗ 8.4%</text><text x="302" y="548" class="muted tiny">compared with last month</text>
+ <rect x="581" y="461" width="34" height="34" rx="10" fill="#e8f0e9"/><path d="M590 469h16v17h-16z M594 473h8m-8 4h8m-8 4h6" fill="none" stroke="#53826b" stroke-width="1.4"/><text x="626" y="477" class="muted caps">NEW THIS MONTH</text><text x="581" y="530" font-size="27" class="bold">2,846</text><text x="690" y="529" fill="#3c9873" class="semi small">↗ 12.6%</text><text x="581" y="548" class="muted tiny">across all departments</text>
+ <rect x="860" y="461" width="34" height="34" rx="10" fill="#eeeaf4"/><circle cx="877" cy="472" r="4" fill="none" stroke="#81709e" stroke-width="1.5"/><circle cx="870" cy="480" r="3" fill="none" stroke="#81709e" stroke-width="1.5"/><circle cx="884" cy="480" r="3" fill="none" stroke="#81709e" stroke-width="1.5"/><text x="905" y="477" class="muted caps">DEPARTMENTS</text><text x="860" y="530" font-size="27" class="bold">18</text><text x="860" y="548" class="muted tiny">across 6 locations</text>
+ <rect x="1139" y="461" width="34" height="34" rx="10" fill="#f7efdb"/><path d="M1148 469h15v17h-15z M1152 465h15v17" fill="none" stroke="#ad8742" stroke-width="1.4"/><text x="1184" y="477" class="muted caps">FILES OUT</text><text x="1139" y="530" font-size="27" class="bold">34</text><rect x="1192" y="508" width="75" height="21" rx="10" fill="#fbefd8"/><text x="1202" y="522" fill="#947136" class="semi tiny">8 overdue</text><text x="1139" y="548" class="muted tiny">awaiting return</text>
+ <!-- lower cards -->
+ <g filter="url(#sh)"><rect x="284" y="582" width="682" height="382" rx="14" fill="#fffefa"/><rect x="984" y="582" width="432" height="382" rx="14" fill="#fffefa"/></g>
+ <text x="310" y="619" class="bold" font-size="15">Archive activity</text><text x="310" y="640" class="muted small">Records added over the past 30 days</text><rect x="826" y="600" width="114" height="31" rx="8" fill="#f4f2ec"/><text x="843" y="620" class="semi tiny">Last 30 days</text><path d="m923 613 4 4 4-4" fill="none" stroke="#77877d" stroke-width="1.3"/>
+ <g stroke="#ecece5"><line x1="350" y1="695" x2="929" y2="695"/><line x1="350" y1="744" x2="929" y2="744"/><line x1="350" y1="793" x2="929" y2="793"/><line x1="350" y1="842" x2="929" y2="842"/></g>
+ <g class="muted tiny" text-anchor="end"><text x="340" y="699">3k</text><text x="340" y="748">2k</text><text x="340" y="797">1k</text><text x="340" y="846">0</text></g>
+ <path d="M370 817 C407 805 427 777 458 790 S508 751 542 763 S589 733 623 742 S668 706 705 725 S754 700 789 712 S835 674 872 692 S904 663 925 669 L925 842 L370 842Z" fill="#d88b66" opacity=".13"/>
+ <path d="M370 817 C407 805 427 777 458 790 S508 751 542 763 S589 733 623 742 S668 706 705 725 S754 700 789 712 S835 674 872 692 S904 663 925 669" fill="none" stroke="#b76e4e" stroke-width="3" stroke-linecap="round"/>
+ <g fill="#fffefa" stroke="#b76e4e" stroke-width="2"><circle cx="370" cy="817" r="4"/><circle cx="458" cy="790" r="4"/><circle cx="542" cy="763" r="4"/><circle cx="623" cy="742" r="4"/><circle cx="705" cy="725" r="4"/><circle cx="789" cy="712" r="4"/><circle cx="872" cy="692" r="4"/><circle cx="925" cy="669" r="4"/></g>
+ <g class="muted tiny" text-anchor="middle"><text x="370" y="872">May 05</text><text x="458" y="872">May 09</text><text x="542" y="872">May 13</text><text x="623" y="872">May 17</text><text x="705" y="872">May 21</text><text x="789" y="872">May 25</text><text x="872" y="872">May 29</text><text x="925" y="872">Jun 02</text></g>
+ <rect x="310" y="901" width="629" height="1" fill="#ecece5"/><circle cx="321" cy="927" r="4" fill="#b76e4e"/><text x="334" y="931" class="muted tiny">Records created</text><text x="932" y="931" text-anchor="end" fill="#b16d4f" class="semi small">View progress report  →</text>
+ <!-- activity feed -->
+ <text x="1010" y="619" class="bold" font-size="15">Needs your attention</text><text x="1010" y="640" class="muted small">A quick view of file movement</text>
+ <rect x="1010" y="665" width="380" height="74" rx="10" fill="#fbf4e6"/><circle cx="1037" cy="702" r="15" fill="#f2e2bc"/><path d="M1032 698h10v10h-10z M1035 695h10v10" fill="none" stroke="#a98138" stroke-width="1.3"/><text x="1063" y="694" class="semi small">Files overdue for return</text><text x="1063" y="713" class="muted tiny">Review files currently checked out</text><text x="1365" y="705" fill="#97712f" class="bold" font-size="20" text-anchor="end">08</text>
+ <text x="1010" y="777" class="caps" fill="#8b968e">RECENT FILE MOVEMENT</text>
+ <circle cx="1021" cy="812" r="5" fill="#6aa58a"/><line x1="1021" y1="817" x2="1021" y2="874" stroke="#d9dfd7" stroke-width="1.5"/>
+ <text x="1038" y="811" class="semi small">Procurement file checked in</text><text x="1038" y="829" class="muted tiny">Finance · 10:42 AM</text>
+ <circle cx="1021" cy="855" r="5" fill="#d38b65"/><text x="1038" y="855" class="semi small">Staff file checked out</text><text x="1038" y="873" class="muted tiny">Administration · 09:18 AM</text>
+ <rect x="1010" y="905" width="380" height="35" rx="8" fill="#f1f0e9"/><text x="1025" y="927" class="semi small">Open file movement log</text><text x="1374" y="927" fill="#a96749" class="semi small" text-anchor="end">View all  →</text>
+ <!-- footer -->
+ <text x="284" y="997" class="muted tiny">Archive data refreshed just now</text><circle cx="431" cy="993" r="3" fill="#4ca37b"/><text x="442" y="997" fill="#527866" class="tiny">Live connection</text>
+</svg>
