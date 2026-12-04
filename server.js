@@ -13,6 +13,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
 const DB_FILE = path.join(DATA_DIR, 'store.json');
 const PORT = Number(process.env.PORT || 3001);
+const HTTPS_ENABLED = /^(true|1|yes)$/i.test(process.env.HTTPS_ENABLED || '');
 const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
 const APP_HOSTNAME = String(process.env.APP_HOSTNAME || 'manga-archive.sngpl.com.pk').trim();
 const SSL_PFX_PATH = process.env.SSL_PFX_PATH || path.join(ROOT, 'certs', 'manga-archive.pfx');
@@ -614,7 +615,7 @@ function lanUrls(port) {
   return urls;
 }
 
-const tlsOpts = loadTlsOptions();
+const tlsOpts = HTTPS_ENABLED ? loadTlsOptions() : null;
 if (tlsOpts) {
   try {
     const httpsServer = https.createServer(tlsOpts, handleRequest);
