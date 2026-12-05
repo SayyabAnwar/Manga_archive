@@ -479,7 +479,7 @@ async function api(req, res, url) {
         return send(res,401,{error:'Username or password is incorrect.'});
       }
     }
-    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); await loginAudit.recordSuccess(user, sid, req, authMethod); await loginAudit.syncRights(); setSessionCookie(res,sid,req); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
+    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); loginAudit.recordSuccess(user, sid, req, authMethod).catch(()=>{}); loginAudit.syncRights().catch(()=>{}); setSessionCookie(res,sid,req); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
   }
   if (route === '/api/logout' && req.method === 'POST') { const sid=cookieValue(req,'ma_session'); await loginAudit.recordLogout(sid); sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ok:true}); }
   const auth=requireSession(req,res); if (!auth) return; const { user, sid }=auth;

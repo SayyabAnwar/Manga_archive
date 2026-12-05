@@ -309,7 +309,8 @@ async function resetPool() {
   }
 }
 const CALL_TIMEOUT_MS = Math.max(5000, Number(process.env.ORACLE_CALL_TIMEOUT_MS || 25000));
-async function withPoolRetry(fn) {
+const LDAP_TIMEOUT_MS = Math.max(15000, Number(process.env.ORACLE_LDAP_TIMEOUT_MS || 45000));
+async function withPoolRetry(fn, timeoutMs = CALL_TIMEOUT_MS) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     let connection;
     let gotConnection = false;
@@ -317,7 +318,7 @@ async function withPoolRetry(fn) {
       const pool = await getPool();
       connection = await pool.getConnection();
       gotConnection = true;
-      connection.callTimeout = CALL_TIMEOUT_MS;
+      connection.callTimeout = timeoutMs;
       return await fn(connection);
     } catch (err) {
       const transient = isTransientConnectionError(err);
@@ -382,7 +383,7 @@ END;`;
       result: { dir: driver.BIND_OUT, type: driver.NUMBER }
     });
     return Number(result.outBinds?.result) === 1;
-  });
+  }, LDAP_TIMEOUT_MS);
 }
 
 const authenticateLdap = (username, password) => guarded(async () => {

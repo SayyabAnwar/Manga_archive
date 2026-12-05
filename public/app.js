@@ -167,10 +167,11 @@ async function request(url, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (method !== 'GET' && state.csrf) headers['X-CSRF-Token'] = state.csrf;
   const maxAttempts = method === 'GET' ? 3 : 1;
+  const timeoutMs = url === '/api/login' ? 60000 : 30000;
   let lastErr;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
       const r = await fetch(url, { ...options, headers, credentials: 'same-origin', ...(ctrl ? { signal: ctrl.signal } : {}) });
       if (timer) clearTimeout(timer);
