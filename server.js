@@ -22,7 +22,7 @@ const SSL_PFX_PASSPHRASE = process.env.SSL_PFX_PASSPHRASE || 'MangaArchiveSSL202
 const SSL_CERT_PATH = process.env.SSL_CERT_PATH || '';
 const SSL_KEY_PATH = process.env.SSL_KEY_PATH || '';
 const sessions = new Map();
-const loginAudit = createLoginAudit({ dataDir: DATA_DIR, sessions });
+const loginAudit = createLoginAudit({ dataDir: DATA_DIR, sessions, oracle });
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg' };
 
 // ---------------------------------------------------------------------------
@@ -403,32 +403,33 @@ async function api(req, res, url) {
   const route = url.pathname;
   if (route === '/api/session' && req.method === 'GET') {
     const sid = cookieValue(req,'ma_session'); const s=sessions.get(sid); const u=s&&store.users.find(x=>x.id===s.userId);
+    if (u) await loginAudit.syncRights();
     return send(res,200,{ user:u?safeUser(u):null, csrf:s?.csrf||null, oracleEnabled:oracle.enabled(), authMode:oracle.enabled()?'oracle-ldap':'local', cached:u?cachedLoginData(u):null });
   }
   if (route === '/api/login' && req.method === 'POST') {
     const data=await parseBody(req); const username=clean(data.username,150); const password=String(data.password||'');
     const authMethod = oracle.enabled() ? 'LDAP / AD' : 'Local password';
-    const lock = loginAudit.checkLock(username);
+    const lock = await loginAudit.checkLock(username);
     if (lock) {
       const known = store.users.find(u => u.username.toLowerCase() === username.toLowerCase()) || null;
-      loginAudit.recordFailure(username, req, authMethod, `Account locked — unlocks ${lock.unlocksAt}`, known, true);
+      await loginAudit.recordFailure(username, req, authMethod, `Account locked — unlocks ${lock.unlocksAt}`, known, true);
       return send(res, 429, { error: `Account locked after 5 failed attempts — unlocks at ${lock.unlocksAt}.` });
     }
     let user;
     if(oracle.enabled()) {
-      if(!password){ loginAudit.recordFailure(username, req, authMethod, 'Missing password'); return send(res,401,{error:'Username or password is incorrect.'}); }
+      if(!password){ await loginAudit.recordFailure(username, req, authMethod, 'Missing password'); return send(res,401,{error:'Username or password is incorrect.'}); }
       const mapped=await findLiveUser(username);
-      if(!mapped){ loginAudit.recordFailure(username, req, authMethod, 'Unknown username'); return send(res,401,{error:'Username or password is incorrect.'}); }
+      if(!mapped){ await loginAudit.recordFailure(username, req, authMethod, 'Unknown username'); return send(res,401,{error:'Username or password is incorrect.'}); }
       let valid;
       try { valid=await oracle.authenticateLdap(mapped.username,password); }
       catch(error) {
         const detail=String(error.message||'Oracle authentication call failed').replaceAll(password,'[redacted]');
         console.warn('[company-login] DATACENT.AUTHENTICATE_LDAP_AD call failed:',detail);
-        loginAudit.recordFailure(mapped.username, req, authMethod, 'Directory / Oracle error', mapped);
+        await loginAudit.recordFailure(mapped.username, req, authMethod, 'Directory / Oracle error', mapped);
         return send(res,503,{error:companyAuthErrorMessage(error)});
       }
       if(!valid){
-        const resFail = loginAudit.recordFailure(mapped.username, req, authMethod, 'Invalid LDAP password', mapped);
+        const resFail = await loginAudit.recordFailure(mapped.username, req, authMethod, 'Invalid LDAP password', mapped);
         if (resFail.lockedUntil) return send(res, 429, { error: `Too many failed attempts. Account locked for 15 minutes.` });
         return send(res,401,{error:'Username or password is incorrect.'});
       }
@@ -437,14 +438,14 @@ async function api(req, res, url) {
     } else {
       const localName=username.toLowerCase(); user=store.users.find(u=>u.username.toLowerCase()===localName);
       if(!user||!passwordMatches(password,user.passwordHash)){
-        const resFail = loginAudit.recordFailure(username, req, authMethod, user ? 'Invalid password' : 'Unknown username', user || null);
+        const resFail = await loginAudit.recordFailure(username, req, authMethod, user ? 'Invalid password' : 'Unknown username', user || null);
         if (resFail.lockedUntil) return send(res, 429, { error: `Too many failed attempts. Account locked for 15 minutes.` });
         return send(res,401,{error:'Username or password is incorrect.'});
       }
     }
-    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); loginAudit.recordSuccess(user, sid, req, authMethod); setSessionCookie(res,sid,req); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
+    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); await loginAudit.recordSuccess(user, sid, req, authMethod); await loginAudit.syncRights(); setSessionCookie(res,sid,req); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
   }
-  if (route === '/api/logout' && req.method === 'POST') { const sid=cookieValue(req,'ma_session'); loginAudit.recordLogout(sid); sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ok:true}); }
+  if (route === '/api/logout' && req.method === 'POST') { const sid=cookieValue(req,'ma_session'); await loginAudit.recordLogout(sid); sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ok:true}); }
   const auth=requireSession(req,res); if (!auth) return; const { user, sid }=auth;
   if(oracle.enabled()) { const identity=await liveIdentity(user); Object.assign(user,{role:identity.role,department:identity.department,subDepartment:identity.subDepartment}); }
   if (route==='/api/data-status' && req.method==='GET') {
@@ -460,24 +461,25 @@ async function api(req, res, url) {
   }
   if (route==='/api/login-logs' && req.method==='GET') {
     if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can view the User Login Log.' });
-    return send(res, 200, loginAudit.getDashboardData(sid));
+    return send(res, 200, await loginAudit.getDashboardData(sid));
   }
   if (route==='/api/login-logs/unlock' && req.method==='POST') {
     if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can unlock accounts.' });
     const b = await parseBody(req);
     const uname = clean(b.username, 150);
     if (!uname) return send(res, 400, { error: 'Username is required.' });
-    loginAudit.unlockUser(uname);
+    await loginAudit.unlockUser(uname);
     return send(res, 200, { ok: true, username: uname });
   }
   if (route==='/api/my-login-history' && req.method==='GET') {
-    return send(res, 200, { history: loginAudit.getMyHistory(user.username, sid) });
+    return send(res, 200, { history: await loginAudit.getMyHistory(user.username, sid) });
   }
   const rightsMatch = route.match(/^\/api\/user-rights\/([^/]+)$/);
   if (rightsMatch && req.method === 'GET') {
     if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can view user rights.' });
     const targetUsername = decodeURIComponent(rightsMatch[1]);
     const targetRole = url.searchParams.get('role') || store.users.find(u => u.username.toLowerCase() === targetUsername.toLowerCase())?.role || 'User';
+    await loginAudit.syncRights(true);
     return send(res, 200, { username: targetUsername, role: targetRole, ...loginAudit.getEffectiveRights(targetUsername, targetRole) });
   }
   if (rightsMatch && req.method === 'PUT') {
@@ -485,7 +487,7 @@ async function api(req, res, url) {
     const targetUsername = decodeURIComponent(rightsMatch[1]);
     const b = await parseBody(req);
     const targetRole = clean(b.role, 40) || store.users.find(u => u.username.toLowerCase() === targetUsername.toLowerCase())?.role || 'User';
-    const updated = loginAudit.setUserRights(targetUsername, targetRole, b.reset ? { reset: true } : (b.rights || {}), user.username);
+    const updated = await loginAudit.setUserRights(targetUsername, targetRole, b.reset ? { reset: true } : (b.rights || {}), user.username);
     return send(res, 200, { ok: true, username: targetUsername, role: targetRole, ...updated });
   }
   if (oracle.enabled()) {
@@ -682,7 +684,7 @@ server.listen(PORT,'0.0.0.0',()=>{
   console.log(`Manga Archive is listening on port ${PORT} (all network interfaces)`);
   for (const u of lanUrls(PORT)) console.log(`  -> ${u}`);
   if (oracle.enabled()) {
-    oracle.warmPool().catch(() => {});
+    oracle.warmPool().then(() => loginAudit.init()).catch(() => {});
     const sysAdmin = { role: 'Admin', username: 'admin', department: '', subDepartment: '' };
     fastSummary.startCron([
       () => liveRecords(sysAdmin, { page: '1', perPage: '10' }),
