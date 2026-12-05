@@ -21,7 +21,41 @@ const SSL_PFX_PATH = process.env.SSL_PFX_PATH || path.join(ROOT, 'certs', 'manga
 const SSL_PFX_PASSPHRASE = process.env.SSL_PFX_PASSPHRASE || 'MangaArchiveSSL2026';
 const SSL_CERT_PATH = process.env.SSL_CERT_PATH || '';
 const SSL_KEY_PATH = process.env.SSL_KEY_PATH || '';
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 const sessions = new Map();
+(() => {
+  try {
+    const saved = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')) || {};
+    const now = Date.now();
+    for (const [k, v] of Object.entries(saved)) {
+      if (v && v.userId && now - (v.createdAt || 0) < SESSION_MAX_AGE_MS) sessions.set(k, v);
+    }
+  } catch {}
+})();
+let saveSessionsTimer = null;
+function persistSessionsSoon() {
+  clearTimeout(saveSessionsTimer);
+  saveSessionsTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const now = Date.now();
+      const out = {};
+      for (const [k, v] of sessions.entries()) {
+        if (v && now - (v.createdAt || 0) < SESSION_MAX_AGE_MS) out[k] = v;
+        else sessions.delete(k);
+      }
+      const tmp = SESSIONS_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(out));
+      fs.renameSync(tmp, SESSIONS_FILE);
+    } catch {}
+  }, 300);
+  if (saveSessionsTimer.unref) saveSessionsTimer.unref();
+}
+const _origSet = sessions.set.bind(sessions);
+const _origDel = sessions.delete.bind(sessions);
+sessions.set = (k, v) => { const r = _origSet(k, v); persistSessionsSoon(); return r; };
+sessions.delete = k => { const r = _origDel(k); if (r) persistSessionsSoon(); return r; };
 const loginAudit = createLoginAudit({ dataDir: DATA_DIR, sessions, oracle });
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg' };
 
@@ -693,6 +727,15 @@ if (tlsOpts) {
     console.warn('[https] Could not start HTTPS server:', e.message);
   }
 }
+
+process.on('unhandledRejection', err => {
+  console.warn('[server] Unhandled promise rejection (kept alive):', err && err.message ? err.message : err);
+});
+process.on('uncaughtException', err => {
+  console.warn('[server] Uncaught exception (kept alive):', err && err.message ? err.message : err);
+});
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 
 server.listen(PORT,'0.0.0.0',()=>{
   console.log(`Manga Archive is listening on port ${PORT} (all network interfaces)`);

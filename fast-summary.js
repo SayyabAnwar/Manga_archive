@@ -127,6 +127,10 @@ function createSummaryService({ oracle, liveCacheGet, liveCacheSet, staleResult,
     for (const k of [...store.keys()]) if (!prefix || k.startsWith(prefix)) store.delete(k);
     if (!prefix) lastPersist.clear();
   }
+  // Mark entries stale WITHOUT wiping cached values, so users never see a disconnect during cron refresh.
+  function markAllStale() {
+    for (const e of store.values()) e.at = 0;
+  }
   const wasStale = key => !!store.get(key)?.servedStale;
   const flag = (key, value) => (wasStale(key) && value && typeof value === 'object' && !Array.isArray(value)) ? { ...value, refreshing: true } : value;
 
@@ -663,7 +667,7 @@ function createSummaryService({ oracle, liveCacheGet, liveCacheSet, staleResult,
         }
       }
       await detectMviews(true);
-      invalidate('');
+      markAllStale();
       const systemAdmin = { username: 'admin', role: 'Admin', department: '', subDepartment: '' };
       await Promise.allSettled([
         cachedLiveSummary(systemAdmin, false),

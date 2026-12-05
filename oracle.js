@@ -42,7 +42,7 @@ function tnsDirectory() {
 
 // Remember the last failure for a short while so an unreachable database does not
 // make every page wait for a fresh (slow) connection attempt.
-const FAILURE_COOLDOWN = Math.max(0, Number(process.env.ORACLE_RETRY_AFTER || 60)) * 1000;
+const FAILURE_COOLDOWN = Math.max(0, Number(process.env.ORACLE_RETRY_AFTER || 10)) * 1000;
 let lastFailure = { at: 0, message: '' };
 
 function friendlyMessage(message) {
@@ -147,10 +147,15 @@ async function getPool() {
         user: process.env.ORACLE_USER,
         password: process.env.ORACLE_PASSWORD,
         connectString: resolvedConnectString(),
-        poolMin: 2,
-        poolMax: Number(process.env.ORACLE_POOL_MAX || 8),
+        poolMin: 1,
+        poolMax: Number(process.env.ORACLE_POOL_MAX || 10),
         poolIncrement: 1,
+        poolTimeout: 120,
+        poolPingInterval: 30,
         queueTimeout: 60000,
+        connectTimeout: 15,
+        transportConnectTimeout: 10,
+        expireTime: 2,
         stmtCacheSize: 40,
         ...(configDir ? { configDir } : {})
       };
@@ -289,7 +294,40 @@ function runSqlPlus(sql, binds, maxRows, returnRows, booleanOutput = false) {
   });
 }
 
-function isDriverLevelError(err) { return /^(NJS|DPI)-\d+/.test(String((err && err.message) || '')); }
+function isDriverLevelError(err) { return /^(DPI-1047|Cannot find module)/i.test(String((err && err.message) || '')); }
+function isTransientConnectionError(err) {
+  return /\b(NJS-500|NJS-503|NJS-521|NJS-003|NJS-510|DPI-1010|DPI-1080|ORA-03113|ORA-03114|ORA-03135|ORA-01012|ORA-02396|ORA-12570|ORA-12571|ECONNRESET|ETIMEDOUT|EPIPE)\b/i.test(String((err && err.message) || ''));
+}
+async function resetPool() {
+  const prev = poolPromise;
+  poolPromise = null;
+  if (prev) {
+    try { const p = await prev; await p.close(1); } catch {}
+  }
+}
+async function withPoolRetry(fn) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let connection;
+    try {
+      const pool = await getPool();
+      connection = await pool.getConnection();
+      return await fn(connection);
+    } catch (err) {
+      if (connection) {
+        try { await connection.close({ drop: isTransientConnectionError(err) }); } catch {}
+        connection = null;
+      }
+      if (attempt === 1 && isTransientConnectionError(err)) {
+        console.warn('[oracle] Transient connection drop (' + String(err.message).split('\n')[0] + ') — reconnecting and retrying...');
+        await resetPool();
+        continue;
+      }
+      throw err;
+    } finally {
+      if (connection) { try { await connection.close(); } catch {} }
+    }
+  }
+}
 function fallBackToSqlPlus(err) {
   driverBlockedUntil = Date.now() + 10 * 60 * 1000;
   poolPromise = null;
@@ -298,12 +336,10 @@ function fallBackToSqlPlus(err) {
 async function queryImpl(sql, binds = {}, maxRows = 10000) {
   if (!hasNodeDriver()) return runSqlPlus(sql, binds, maxRows, true);
   try {
-    const pool = await getPool();
-    const connection = await pool.getConnection();
-    try {
+    return await withPoolRetry(async connection => {
       const result = await connection.execute(sql, binds, { outFormat: driver.OUT_FORMAT_OBJECT, maxRows });
       return result.rows || [];
-    } finally { await connection.close(); }
+    });
   } catch (err) {
     if (!isDriverLevelError(err)) throw err;
     fallBackToSqlPlus(err);
@@ -316,10 +352,7 @@ async function executeImpl(sql, binds = {}) {
     const result = runSqlPlus(sql, binds, 1, false);
     return result;
   }
-  const pool = await getPool();
-  const connection = await pool.getConnection();
-  try { return await connection.execute(sql, binds, { autoCommit:true }); }
-  finally { await connection.close(); }
+  return withPoolRetry(connection => connection.execute(sql, binds, { autoCommit: true }));
 }
 
 
@@ -331,16 +364,14 @@ BEGIN
   IF l_authenticated THEN :result := 1; ELSE :result := 0; END IF;
 END;`;
   if (!hasNodeDriver()) return runSqlPlus(block.replace('IF l_authenticated THEN :result := 1; ELSE :result := 0; END IF;', "IF l_authenticated THEN DBMS_OUTPUT.PUT_LINE('MANGA_LDAP_RESULT=1'); ELSE DBMS_OUTPUT.PUT_LINE('MANGA_LDAP_RESULT=0'); END IF;"), { username, password }, 1, false, true);
-  const pool = await getPool();
-  const connection = await pool.getConnection();
-  try {
+  return withPoolRetry(async connection => {
     const result = await connection.execute(block, {
       username,
       password,
       result: { dir: driver.BIND_OUT, type: driver.NUMBER }
     });
     return Number(result.outBinds?.result) === 1;
-  } finally { await connection.close(); }
+  });
 }
 
 const authenticateLdap = (username, password) => guarded(async () => {
