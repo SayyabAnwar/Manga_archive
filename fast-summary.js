@@ -667,15 +667,20 @@ function createSummaryService({ oracle, liveCacheGet, liveCacheSet, staleResult,
         }
       }
       await detectMviews(true);
-      markAllStale();
+      // Refresh sequentially (1 Oracle connection at a time) so the 5-min cron NEVER saturates the pool or disconnects users.
       const systemAdmin = { username: 'admin', role: 'Admin', department: '', subDepartment: '' };
-      await Promise.allSettled([
-        cachedLiveSummary(systemAdmin, false),
-        pendingUsers(systemAdmin),
-        pendingFiles(systemAdmin),
-        archiveBreakdown(systemAdmin),
-        ...cronExtraTasks.map(fn => Promise.resolve().then(fn))
-      ]);
+      const tasks = [
+        () => cachedLiveSummary(systemAdmin, false),
+        () => pendingUsers(systemAdmin),
+        () => pendingFiles(systemAdmin),
+        () => archiveBreakdown(systemAdmin),
+        ...cronExtraTasks
+      ];
+      markAllStale();
+      for (const task of tasks) {
+        try { await Promise.resolve().then(task); }
+        catch (e) { log.warn('[cron] task warning: ' + (e && e.message ? e.message : e)); }
+      }
       cronState.runCount += 1;
       cronState.lastRunAt = new Date().toISOString();
       cronState.lastDurationMs = Date.now() - t0;

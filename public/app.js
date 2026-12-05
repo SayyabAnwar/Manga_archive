@@ -166,7 +166,7 @@ async function request(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (method !== 'GET' && state.csrf) headers['X-CSRF-Token'] = state.csrf;
-  const maxAttempts = method === 'GET' ? 2 : 1;
+  const maxAttempts = method === 'GET' ? 3 : 1;
   let lastErr;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -181,13 +181,19 @@ async function request(url, options = {}) {
         render();
         throw new Error(data.error || 'Your session has ended. Please sign in again.');
       }
-      if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+      if (!r.ok) {
+        if (attempt < maxAttempts && (r.status === 502 || r.status === 503 || r.status === 504)) {
+          await new Promise(res => setTimeout(res, 700));
+          continue;
+        }
+        throw new Error(data.error || `Request failed (${r.status})`);
+      }
       return data;
     } catch (err) {
       if (timer) clearTimeout(timer);
-      lastErr = err?.name === 'AbortError' ? new Error('Server took too long to respond. Retrying…') : err;
+      lastErr = err?.name === 'AbortError' ? new Error('Server took too long to respond. Please try again.') : err;
       if (attempt < maxAttempts && (err?.name === 'AbortError' || err instanceof TypeError)) {
-        await new Promise(res => setTimeout(res, 600));
+        await new Promise(res => setTimeout(res, 700));
         continue;
       }
       throw lastErr;

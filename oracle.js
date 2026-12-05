@@ -128,7 +128,10 @@ async function guarded(run) {
     return result;
   } catch (err) {
     const message = friendlyMessage(err && err.message);
-    lastFailure = { at: Date.now(), message };
+    // Only engage global cooldown when APEXDB host/port itself is unreachable — never on DB-link or single-socket blips.
+    if (/ORA-12170|ORA-12545|ORA-12541|ORA-12514|ECONNREFUSED|ENOTFOUND|not reachable/i.test(message)) {
+      lastFailure = { at: Date.now(), message };
+    }
     const wrapped = new Error(message);
     if (err && err.status) wrapped.status = err.status;
     throw wrapped;

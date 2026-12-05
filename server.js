@@ -486,7 +486,7 @@ async function api(req, res, url) {
   if (await loginAudit.isSessionRevoked(sid)) { sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,401,{ error:'Your session was signed out by an administrator. Please sign in again.' }); }
   if(oracle.enabled()) { const identity=await liveIdentity(user); Object.assign(user,{role:identity.role,department:identity.department,subDepartment:identity.subDepartment}); }
   if (route==='/api/data-status' && req.method==='GET') {
-    const status = await fastSummary.swr('oracle:data-status', 60 * 1000, () => oracle.status());
+    const status = await fastSummary.swr('oracle:data-status', 5 * 60 * 1000, () => oracle.status());
     return send(res, 200, status);
   }
   if (route==='/api/cron-status' && req.method==='GET') return send(res, 200, fastSummary.cronStatus());
@@ -745,8 +745,7 @@ server.listen(PORT,'0.0.0.0',()=>{
     const sysAdmin = { role: 'Admin', username: 'admin', department: '', subDepartment: '' };
     fastSummary.startCron([
       () => liveRecords(sysAdmin, { page: '1', perPage: '10' }),
-      () => liveRecords(sysAdmin, { page: '1', perPage: '25' }),
-      () => fastSummary.swr('oracle:data-status', 60 * 1000, () => oracle.status())
+      () => liveRecords(sysAdmin, { page: '1', perPage: '25' })
     ]);
   }
 });
