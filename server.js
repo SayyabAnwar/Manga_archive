@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const oracle = require('./oracle');
+const { createLoginAudit } = require('./login-audit');
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -21,6 +22,7 @@ const SSL_PFX_PASSPHRASE = process.env.SSL_PFX_PASSPHRASE || 'MangaArchiveSSL202
 const SSL_CERT_PATH = process.env.SSL_CERT_PATH || '';
 const SSL_KEY_PATH = process.env.SSL_KEY_PATH || '';
 const sessions = new Map();
+const loginAudit = createLoginAudit({ dataDir: DATA_DIR, sessions });
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg' };
 
 // ---------------------------------------------------------------------------
@@ -124,7 +126,7 @@ function cookieValue(req, name) {
   const part = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(name + '='));
   return part ? decodeURIComponent(part.slice(name.length + 1)) : '';
 }
-function safeUser(user) { const { passwordHash, ...publicUser } = user; return publicUser; }
+function safeUser(user) { const { passwordHash, ...publicUser } = user; return { ...publicUser, rights: loginAudit.getEffectiveRights(publicUser.username, publicUser.role).effective }; }
 function parseBody(req, limit = 8 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let raw = ''; req.on('data', chunk => { raw += chunk; if (raw.length > limit) { reject(Object.assign(new Error('Request is too large.'), { status:413 })); req.destroy(); } });
@@ -140,7 +142,8 @@ function requireSession(req, res, admin = false) {
   if (!user) { sessions.delete(sid); send(res, 401, { error:'Please sign in again.' }); return null; }
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers['x-csrf-token'] !== session.csrf) { send(res, 403, { error:'Request could not be verified. Refresh and try again.' }); return null; }
   if (admin && user.role !== 'Admin') { send(res, 403, { error:'This action requires an administrator account.' }); return null; }
-  return { session, user };
+  loginAudit.touchSession(sid);
+  return { session, user, sid };
 }
 function matchesFilters(record, q) {
   const query = clean(q.search, 300).toLowerCase();
@@ -404,29 +407,45 @@ async function api(req, res, url) {
   }
   if (route === '/api/login' && req.method === 'POST') {
     const data=await parseBody(req); const username=clean(data.username,150); const password=String(data.password||'');
+    const authMethod = oracle.enabled() ? 'LDAP / AD' : 'Local password';
+    const lock = loginAudit.checkLock(username);
+    if (lock) {
+      const known = store.users.find(u => u.username.toLowerCase() === username.toLowerCase()) || null;
+      loginAudit.recordFailure(username, req, authMethod, `Account locked — unlocks ${lock.unlocksAt}`, known, true);
+      return send(res, 429, { error: `Account locked after 5 failed attempts — unlocks at ${lock.unlocksAt}.` });
+    }
     let user;
     if(oracle.enabled()) {
-      if(!password)return send(res,401,{error:'Username or password is incorrect.'});
+      if(!password){ loginAudit.recordFailure(username, req, authMethod, 'Missing password'); return send(res,401,{error:'Username or password is incorrect.'}); }
       const mapped=await findLiveUser(username);
-      if(!mapped)return send(res,401,{error:'Username or password is incorrect.'});
+      if(!mapped){ loginAudit.recordFailure(username, req, authMethod, 'Unknown username'); return send(res,401,{error:'Username or password is incorrect.'}); }
       let valid;
       try { valid=await oracle.authenticateLdap(mapped.username,password); }
       catch(error) {
         const detail=String(error.message||'Oracle authentication call failed').replaceAll(password,'[redacted]');
         console.warn('[company-login] DATACENT.AUTHENTICATE_LDAP_AD call failed:',detail);
+        loginAudit.recordFailure(mapped.username, req, authMethod, 'Directory / Oracle error', mapped);
         return send(res,503,{error:companyAuthErrorMessage(error)});
       }
-      if(!valid)return send(res,401,{error:'Username or password is incorrect.'});
+      if(!valid){
+        const resFail = loginAudit.recordFailure(mapped.username, req, authMethod, 'Invalid LDAP password', mapped);
+        if (resFail.lockedUntil) return send(res, 429, { error: `Too many failed attempts. Account locked for 15 minutes.` });
+        return send(res,401,{error:'Username or password is incorrect.'});
+      }
       user=rememberLiveUser(mapped);
       fastSummary.warmUser(user,[()=>liveDepartmentSummary(user),()=>liveRecords(user,{page:'1',perPage:'10'}),()=>liveRecords(user,{page:'1',perPage:'25'})]);
     } else {
       const localName=username.toLowerCase(); user=store.users.find(u=>u.username.toLowerCase()===localName);
-      if(!user||!passwordMatches(password,user.passwordHash))return send(res,401,{error:'Username or password is incorrect.'});
+      if(!user||!passwordMatches(password,user.passwordHash)){
+        const resFail = loginAudit.recordFailure(username, req, authMethod, user ? 'Invalid password' : 'Unknown username', user || null);
+        if (resFail.lockedUntil) return send(res, 429, { error: `Too many failed attempts. Account locked for 15 minutes.` });
+        return send(res,401,{error:'Username or password is incorrect.'});
+      }
     }
-    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); setSessionCookie(res,sid,req); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
+    const sid=crypto.randomBytes(32).toString('hex'); const csrf=crypto.randomBytes(24).toString('hex'); sessions.set(sid,{userId:user.id,csrf,createdAt:Date.now()}); loginAudit.recordSuccess(user, sid, req, authMethod); setSessionCookie(res,sid,req); return send(res,200,{user:safeUser(user),csrf,oracleEnabled:oracle.enabled(),authMode:oracle.enabled()?'oracle-ldap':'local',cached:cachedLoginData(user)});
   }
-  if (route === '/api/logout' && req.method === 'POST') { const sid=cookieValue(req,'ma_session'); sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ok:true}); }
-  const auth=requireSession(req,res); if (!auth) return; const { user }=auth;
+  if (route === '/api/logout' && req.method === 'POST') { const sid=cookieValue(req,'ma_session'); loginAudit.recordLogout(sid); sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ok:true}); }
+  const auth=requireSession(req,res); if (!auth) return; const { user, sid }=auth;
   if(oracle.enabled()) { const identity=await liveIdentity(user); Object.assign(user,{role:identity.role,department:identity.department,subDepartment:identity.subDepartment}); }
   if (route==='/api/data-status' && req.method==='GET') {
     const status = await fastSummary.swr('oracle:data-status', 60 * 1000, () => oracle.status());
@@ -438,6 +457,36 @@ async function api(req, res, url) {
     const b = await parseBody(req).catch(() => ({}));
     const status = await fastSummary.runCronNow({ refreshOracleMviews: b.refreshMviews !== false });
     return send(res, 200, status);
+  }
+  if (route==='/api/login-logs' && req.method==='GET') {
+    if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can view the User Login Log.' });
+    return send(res, 200, loginAudit.getDashboardData(sid));
+  }
+  if (route==='/api/login-logs/unlock' && req.method==='POST') {
+    if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can unlock accounts.' });
+    const b = await parseBody(req);
+    const uname = clean(b.username, 150);
+    if (!uname) return send(res, 400, { error: 'Username is required.' });
+    loginAudit.unlockUser(uname);
+    return send(res, 200, { ok: true, username: uname });
+  }
+  if (route==='/api/my-login-history' && req.method==='GET') {
+    return send(res, 200, { history: loginAudit.getMyHistory(user.username, sid) });
+  }
+  const rightsMatch = route.match(/^\/api\/user-rights\/([^/]+)$/);
+  if (rightsMatch && req.method === 'GET') {
+    if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can view user rights.' });
+    const targetUsername = decodeURIComponent(rightsMatch[1]);
+    const targetRole = url.searchParams.get('role') || store.users.find(u => u.username.toLowerCase() === targetUsername.toLowerCase())?.role || 'User';
+    return send(res, 200, { username: targetUsername, role: targetRole, ...loginAudit.getEffectiveRights(targetUsername, targetRole) });
+  }
+  if (rightsMatch && req.method === 'PUT') {
+    if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can edit user rights.' });
+    const targetUsername = decodeURIComponent(rightsMatch[1]);
+    const b = await parseBody(req);
+    const targetRole = clean(b.role, 40) || store.users.find(u => u.username.toLowerCase() === targetUsername.toLowerCase())?.role || 'User';
+    const updated = loginAudit.setUserRights(targetUsername, targetRole, b.reset ? { reset: true } : (b.rights || {}), user.username);
+    return send(res, 200, { ok: true, username: targetUsername, role: targetRole, ...updated });
   }
   if (oracle.enabled()) {
     if (req.method!=='GET'&&(route.startsWith('/api/movements')||route.startsWith('/api/users'))){const pre=route.startsWith('/api/movements')?'movements:':'users:';fastSummary.invalidate(pre);res.once('finish',()=>fastSummary.invalidate(pre));}

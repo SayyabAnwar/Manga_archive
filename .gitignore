@@ -1,4 +1,6 @@
 data/store.json
+data/login-logs.json
+data/user-rights.json
 data/*.tmp
 logs/
 node_modules/

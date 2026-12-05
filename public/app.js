@@ -72,7 +72,9 @@ const ICONS = {
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
-  tour: 'M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z'
+  tour: 'M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4',
+  print: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z'
 };
 const ic = (k, size = 20) => `<svg width="${size}" height="${size}" class="ico ico-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
 const BTN_ICONS = {
@@ -115,7 +117,8 @@ const nav = [
   ['movements', 'move', 'File In And Out'],
   ['department', 'dept', 'Department Wise Record'],
   ['workflow', 'flow', 'Workflow Designer'],
-  ['users', 'users', 'User Management']
+  ['users', 'users', 'User Management'],
+  ['login-logs', 'shield', 'User Login Log']
 ];
 const SUB_PAGES = {
   'pending-pages': ['report', 'Pending Pages (User Summary)', 'Operations'],
@@ -125,9 +128,18 @@ const SUB_PAGES = {
 const NAVG = [
   ['Main', ['reports', 'home', 'records', 'search']],
   ['Operations', ['movements', 'department', 'workflow']],
-  ['Administration', ['users']]
+  ['Administration', ['users', 'login-logs']]
 ];
-const navAllowed = k => state.user?.role === 'Admin' || ['records', 'department', 'search', 'pending-pages', 'pending-files', 'archived-pages'].includes(k);
+const navAllowed = k => {
+  if (!state.user) return false;
+  if (k === 'login-logs') return state.user.role === 'Admin';
+  if (['pending-pages', 'pending-files', 'archived-pages'].includes(k)) {
+    return state.user.role === 'Admin' || state.user.rights?.reports !== 'none' || state.user.rights?.department !== 'none';
+  }
+  const r = state.user.rights;
+  if (r && Object.prototype.hasOwnProperty.call(r, k)) return r[k] !== 'none';
+  return state.user.role === 'Admin' || ['records', 'department', 'search'].includes(k);
+};
 try {
   document.documentElement.dataset.theme = localStorage.getItem('manga-theme') || 'navy';
   state.collapsed = localStorage.getItem('manga-collapsed') === '1';
@@ -748,6 +760,7 @@ async function render() {
     if (['records', 'search'].includes(pageAtStart)) jobs.push(loadRecords());
     if (pageAtStart === 'department') jobs.push(state.live ? loadDepartmentSummary() : loadSummary());
     if (pageAtStart === 'users' && state.user.role === 'Admin') jobs.push(request('/api/users').then(result => { state.users = result.users; }));
+    if (pageAtStart === 'login-logs' && state.user.role === 'Admin') jobs.push(request('/api/login-logs').then(result => { state.loginLogs = result; }));
     if (pageAtStart === 'movements') jobs.push(request('/api/movements').then(result => { state.movements = result.movements; state.movementSupportsRemarks = result.supportsRemarks !== false; }));
     await Promise.all(jobs);
     if (renderEpoch !== state.sessionEpoch) return;
@@ -774,6 +787,7 @@ async function pageContent() {
     case 'archived-pages': return archivedPagesPage();
     case 'movements': return movementsPage();
     case 'users': return usersPage();
+    case 'login-logs': return loginLogsPage();
     case 'department': return departmentPage();
     case 'search': return searchPage();
     case 'workflow': return workflowPage();
@@ -1131,7 +1145,362 @@ function movementsPage() {
 }
 
 function usersPage() {
-  return `${head('Manga User Management', 'Manage accounts, roles and department access.', `<button class="primary" data-action="new-user">＋ Add user</button>`)}<div class="callout">The <b>MANGA_USERS</b> table supplies each account’s role and department. In company mode, passwords are checked by LDAP and Admins see all departments; standard users see all records in their assigned department, with user-wise report totals.</div>${panel('Archive application users', `<div class="table-wrap"><table><thead><tr><th>Username</th>${state.live ? '' : '<th>Name</th>'}<th>Role</th><th>Department</th><th>Sub department</th><th>Location</th><th>Actions</th></tr></thead><tbody>${state.users.length ? state.users.map(u => `<tr><td>${esc(u.username)}</td>${state.live ? '' : `<td>${esc(u.name)}</td>`}<td><span class="badge ${u.role === 'Admin' ? 'admin' : ''}">${esc(u.role)}</span></td><td>${esc(u.department || '—')}</td><td>${esc(u.subDepartment || '—')}</td><td>${esc(u.location || '—')}</td><td><button class="link-button" data-action="edit-user" data-id="${u.id}">Edit</button> · <button class="link-button" data-action="delete-user" data-id="${u.id}">Delete</button></td></tr>`).join('') : '<tr><td colspan="6" class="empty">No users are currently stored in DATACENT.MANGA_USERS for this connection.</td></tr>'}</tbody></table></div><div class="table-foot"><span>${state.users.length} user accounts</span><span>Personal account: ${esc(state.user.username)}</span></div>`)}`;
+  return `${head('Manga User Management', 'Manage accounts, roles, department access and per-tab user rights.', `<button class="primary" data-action="new-user">＋ Add user</button>`)}<div class="callout">The <b>MANGA_USERS</b> table supplies each account’s role and department. Click <b>Rights</b> on any user to customize per-tab access permissions.</div>${panel('Archive application users', `<div class="table-wrap"><table><thead><tr><th>Username</th>${state.live ? '' : '<th>Name</th>'}<th>Role</th><th>Department</th><th>Sub department</th><th>Location</th><th>Actions</th></tr></thead><tbody>${state.users.length ? state.users.map(u => `<tr><td>${esc(u.username)}</td>${state.live ? '' : `<td>${esc(u.name)}</td>`}<td><span class="badge ${u.role === 'Admin' ? 'admin' : ''}">${esc(u.role)}</span></td><td>${esc(u.department || '—')}</td><td>${esc(u.subDepartment || '—')}</td><td>${esc(u.location || '—')}</td><td><button class="link-button" data-action="edit-user" data-id="${u.id}">Edit</button> · <button class="link-button" data-action="user-rights" data-username="${esc(u.username)}" data-role="${esc(u.role)}">Rights</button> · <button class="link-button" data-action="delete-user" data-id="${u.id}">Delete</button></td></tr>`).join('') : '<tr><td colspan="6" class="empty">No users are currently stored in DATACENT.MANGA_USERS for this connection.</td></tr>'}</tbody></table></div><div class="table-foot"><span>${state.users.length} user accounts</span><span>Personal account: ${esc(state.user.username)}</span></div>`)}`;
+}
+
+// ---------- User Login Log (Admin Only), My Sign-in History & User Rights ----------
+function fmtPkt(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d)) return esc(iso);
+  const pkt = new Date(d.getTime() + 5 * 60 * 60 * 1000);
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][pkt.getUTCMonth()];
+  const dd = String(pkt.getUTCDate()).padStart(2, '0');
+  const hh = String(pkt.getUTCHours()).padStart(2, '0');
+  const mm = String(pkt.getUTCMinutes()).padStart(2, '0');
+  return `${dd}-${mon}-${pkt.getUTCFullYear()} ${hh}:${mm}`;
+}
+function fmtDuration(ms) {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  const totalMin = Math.floor(ms / 60000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+function loginStatusBadge(st) {
+  const map = {
+    active: ['Active', 'st-active'],
+    idle: ['Idle', 'st-idle'],
+    signed_out: ['Signed out', 'st-out'],
+    expired: ['Expired', 'st-out'],
+    failed: ['Failed', 'st-fail'],
+    blocked: ['Blocked (locked)', 'st-block']
+  };
+  const [label, cls] = map[st] || [st || 'Unknown', 'st-out'];
+  return `<span class="lbadge ${cls}">${esc(label)}</span>`;
+}
+function login14Chart(daily) {
+  const items = daily || [];
+  if (!items.length) return '<div class="empty">No sign-in activity in the last 14 days.</div>';
+  const max = Math.max(1, ...items.map(d => Math.max(d.success || 0, d.failed || 0)));
+  const niceMax = Math.max(4, Math.ceil(max / 3) * 3);
+  const ticks = [niceMax, Math.round(niceMax * 2 / 3), Math.round(niceMax / 3), 0];
+  const shortDate = s => {
+    const d = new Date(s + 'T00:00:00');
+    return isNaN(d) ? s : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }).replace(' ', '-');
+  };
+  return `<div class="lchart-box">
+    <div class="lchart-y">${ticks.map(t => `<span>${t}</span>`).join('')}</div>
+    <div class="lchart-bars">
+      ${items.map(d => {
+        const hs = d.success ? Math.max(4, (d.success / niceMax) * 100) : 0;
+        const hf = d.failed ? Math.max(4, (d.failed / niceMax) * 100) : 0;
+        return `<div class="lcb" title="${esc(shortDate(d.date))}: ${d.success} successful, ${d.failed} failed/blocked">
+          <div class="lcb-pair">
+            ${d.success ? `<i class="lcb-ok" style="height:${hs}%"></i>` : '<i class="lcb-empty"></i>'}
+            ${d.failed ? `<i class="lcb-bad" style="height:${hf}%"></i>` : ''}
+          </div>
+          <span class="lcb-lab">${esc(shortDate(d.date))}</span>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>
+  <div class="lchart-leg"><span><i class="lcb-ok"></i>Successful</span><span><i class="lcb-bad"></i>Failed / blocked</span></div>`;
+}
+
+function getFilteredLoginLogs() {
+  const data = state.loginLogs || { logs: [] };
+  const f = state.loginLogFilters || {};
+  const q = (f.search || '').trim().toLowerCase();
+  return (data.logs || []).filter(l => {
+    if (f.status && l.status !== f.status) return false;
+    if (f.method && l.method !== f.method) return false;
+    if (f.user && l.username !== f.user) return false;
+    if (f.role && l.role !== f.role) return false;
+    if (f.ip && l.ip !== f.ip) return false;
+    if (f.dateFrom || f.dateTo) {
+      const d = new Date(l.signInAt);
+      const pktIso = isNaN(d) ? '' : new Date(d.getTime() + 5 * 3600000).toISOString().slice(0, 10);
+      if (f.dateFrom && pktIso < f.dateFrom) return false;
+      if (f.dateTo && pktIso > f.dateTo) return false;
+    }
+    if (q && ![l.username, l.displayName, l.role, l.method, l.status, l.ip, l.browser, l.os, l.failureReason].some(v => String(v || '').toLowerCase().includes(q))) return false;
+    return true;
+  });
+}
+
+function loginLogsPage() {
+  if (state.user?.role !== 'Admin') {
+    return `<section class="panel"><div class="empty">User Login Log is restricted to Administrator accounts.</div></section>`;
+  }
+  const d = state.loginLogs || { summary: {}, daily14: [], securityWatch: { lockedAccounts: [], failedByUsername: [], methodCounts: {} }, logs: [], filters: {} };
+  const s = d.summary || {};
+  const sw = d.securityWatch || { lockedAccounts: [], failedByUsername: [], methodCounts: {} };
+  const flt = state.loginLogFilters || {};
+  const opts = d.filters || { users: [], roles: [], ips: [], methods: [] };
+  const rows = getFilteredLoginLogs();
+  const maxFail = Math.max(1, ...(sw.failedByUsername || []).map(x => x.count));
+
+  const watchHtml = `
+    <div class="sw-body">
+      ${(sw.lockedAccounts || []).length
+        ? sw.lockedAccounts.map(a => `<div class="sw-lock-alert"><div>🔒 <b>${esc(a.username)}</b> locked after ${a.fails} failed attempts — unlocks ${esc(a.unlocksAt)}</div><button type="button" class="secondary small" data-unlock-user="${esc(a.username)}">Unlock</button></div>`).join('')
+        : '<div class="sw-ok-box">No accounts are currently locked.</div>'}
+      <div class="sw-sub">FAILED ATTEMPTS BY USERNAME (7 DAYS)</div>
+      ${(sw.failedByUsername || []).length
+        ? `<div class="sw-list">${sw.failedByUsername.map(x => `<div class="sw-row"><span class="sw-u">${esc(x.username)}</span><div class="sw-bar"><i style="width:${Math.max(10, (x.count / maxFail) * 100)}%"></i></div><b>${fmt(x.count)}</b></div>`).join('')}</div>`
+        : '<div class="sw-muted">No failed sign-in attempts in the last 7 days.</div>'}
+      <div class="sw-sub" style="margin-top:16px">SIGN-IN METHOD (7 DAYS)</div>
+      <div class="sw-methods">
+        ${Object.entries(sw.methodCounts || {}).length
+          ? Object.entries(sw.methodCounts).map(([m, c]) => `<span class="sw-pill">${esc(m)}: <b>${fmt(c)}</b></span>`).join('')
+          : '<span class="sw-pill">No sign-ins recorded yet</span>'}
+      </div>
+    </div>`;
+
+  return `${head('User Login Log', 'Every sign-in, sign-out, failed attempt and session — times in Pakistan Standard Time (PKT) · lock after 5 failures for 15 min · session lifetime 12h', `<button class="secondary" data-action="my-history">${ic('clock', 16)} My sign-in history</button><button class="primary" id="refresh-login-logs">${ic('refresh', 16)} Refresh</button>`)}
+  <div class="stat-grid">
+    ${stat('Users Online Now', fmt(s.usersOnline), `${fmt(s.activeSessions)} active · ${fmt(s.idleSessions)} idle sessions`, '▤', '#e5f6f0')}
+    ${stat('Sign-ins Today', fmt(s.signInsToday), `${fmt(s.distinctUsers7d)} different users in last 7 days`, '▧', '#eaf3ff')}
+    ${stat('Failed Attempts Today', fmt(s.failedToday), `${fmt(s.lockedCount)} account(s) currently locked`, '⌖', '#fff3df')}
+    ${stat('Avg. Session (7 Days)', fmtDuration(s.avgSessionMs || 0), 'From sign-in to sign-out / last activity', '◷', '#f8eafa')}
+  </div>
+  <div class="grid-2 login-mid">
+    ${panel('Sign-ins — last 14 days', `<div class="panel-body">${login14Chart(d.daily14)}</div>`, 'Successful vs failed / blocked attempts per day')}
+    ${panel('Security watch', watchHtml, 'Lockouts, failed attempts & sign-in methods')}
+  </div>
+  <section class="panel">
+    <div class="table-tools login-search-bar">
+      <input type="search" id="ll-search" placeholder="Search user, IP address, browser, failure reason…" value="${esc(flt.search || '')}">
+      <button type="button" class="secondary small" id="ll-export-excel">${ic('download', 15)} Excel</button>
+      <button type="button" class="secondary small" id="ll-export-pdf">${ic('doc', 15)} PDF</button>
+      <button type="button" class="secondary small" id="ll-print">${ic('print', 15)} Print</button>
+    </div>
+    <div class="filter-card" style="padding-top:12px;padding-bottom:14px;border-bottom:1px solid var(--line)">
+      <div class="filter-grid">
+        <div class="field"><label>Status</label><select id="ll-status"><option value="">All</option><option value="active" ${flt.status === 'active' ? 'selected' : ''}>Active</option><option value="idle" ${flt.status === 'idle' ? 'selected' : ''}>Idle</option><option value="signed_out" ${flt.status === 'signed_out' ? 'selected' : ''}>Signed out</option><option value="expired" ${flt.status === 'expired' ? 'selected' : ''}>Expired</option><option value="failed" ${flt.status === 'failed' ? 'selected' : ''}>Failed</option><option value="blocked" ${flt.status === 'blocked' ? 'selected' : ''}>Blocked (locked)</option></select></div>
+        <div class="field"><label>Method</label><select id="ll-method"><option value="">All</option>${(opts.methods || []).map(m => `<option value="${esc(m)}" ${flt.method === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+        <div class="field"><label>User</label><select id="ll-user"><option value="">All</option>${(opts.users || []).map(u => `<option value="${esc(u)}" ${flt.user === u ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
+        <div class="field"><label>Role</label><select id="ll-role"><option value="">All</option>${(opts.roles || []).map(r => `<option value="${esc(r)}" ${flt.role === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+        <div class="field"><label>IP Address</label><select id="ll-ip"><option value="">All</option>${(opts.ips || []).map(ip => `<option value="${esc(ip)}" ${flt.ip === ip ? 'selected' : ''}>${esc(ip)}</option>`).join('')}</select></div>
+        <div class="field"><label>Sign-in Date From</label><input type="date" id="ll-from" value="${esc(flt.dateFrom || '')}"></div>
+        <div class="field"><label>To</label><input type="date" id="ll-to" value="${esc(flt.dateTo || '')}"></div>
+        <div class="filter-actions" style="margin-top:0"><button type="button" class="secondary small" id="ll-reset">Reset</button></div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Sign-in Time</th>
+            <th>User</th>
+            <th>Role</th>
+            <th>Method</th>
+            <th>Status</th>
+            <th>Last Activity</th>
+            <th>Signed Out / Ended</th>
+            <th>Duration</th>
+            <th>IP Address</th>
+            <th>Browser / OS</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.length ? rows.map(l => `<tr class="${(l.status === 'failed' || l.status === 'blocked') ? 'log-row-bad' : ''}">
+            <td style="white-space:nowrap">${fmtPkt(l.signInAt)}</td>
+            <td><b>${esc(l.displayName || l.username)}</b><div class="log-sub">${esc(l.username)}${l.isCurrentSession ? ' · <span class="this-sess">this session</span>' : ''}${l.failureReason ? ` · ${esc(l.failureReason)}` : ''}</div></td>
+            <td>${esc(l.role || '—')}</td>
+            <td>${esc(l.method || '—')}</td>
+            <td>${loginStatusBadge(l.status)}</td>
+            <td style="white-space:nowrap">${fmtPkt(l.lastActivityAt)}</td>
+            <td style="white-space:nowrap">${fmtPkt(l.signedOutAt)}</td>
+            <td style="white-space:nowrap">${fmtDuration(l.durationMs)}</td>
+            <td><code>${esc(l.ip || '—')}</code></td>
+            <td style="white-space:nowrap">${esc(l.browser || '—')} · ${esc(l.os || '—')}</td>
+          </tr>`).join('') : '<tr><td colspan="10" class="empty">No sign-in records match these filters.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-foot"><span>Showing ${rows.length} of ${(d.logs || []).length} log entries (PKT)</span><span>Admin-only security audit log</span></div>
+  </section>`;
+}
+
+function wireLoginLogs() {
+  if (state.page !== 'login-logs') return;
+  const repaint = async () => { const m = document.querySelector('#main'); if (m) await paintPage(m); };
+  const setF = (k, v) => { state.loginLogFilters = { ...(state.loginLogFilters || {}), [k]: v }; };
+  document.querySelector('#refresh-login-logs')?.addEventListener('click', async () => {
+    state.loginLogs = await request('/api/login-logs');
+    await repaint();
+    toast('Login logs refreshed.');
+  });
+  document.querySelector('#ll-search')?.addEventListener('input', e => {
+    setF('search', e.target.value);
+    repaint().then(() => { const el = document.querySelector('#ll-search'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  });
+  [['#ll-status', 'status'], ['#ll-method', 'method'], ['#ll-user', 'user'], ['#ll-role', 'role'], ['#ll-ip', 'ip'], ['#ll-from', 'dateFrom'], ['#ll-to', 'dateTo']].forEach(([sel, key]) => {
+    document.querySelector(sel)?.addEventListener('change', e => { setF(key, e.target.value); repaint(); });
+  });
+  document.querySelector('#ll-reset')?.addEventListener('click', () => { state.loginLogFilters = {}; repaint(); });
+  document.querySelectorAll('[data-unlock-user]').forEach(btn => btn.addEventListener('click', async () => {
+    const uname = btn.dataset.unlockUser;
+    await request('/api/login-logs/unlock', { method: 'POST', body: JSON.stringify({ username: uname }) });
+    state.loginLogs = await request('/api/login-logs');
+    await repaint();
+    toast(`Unlocked account: ${uname}`);
+  }));
+  document.querySelector('#ll-export-excel')?.addEventListener('click', () => {
+    const rows = getFilteredLoginLogs();
+    const cols = ['Sign-in Time (PKT)', 'Display Name', 'Username', 'Role', 'Method', 'Status', 'Last Activity', 'Signed Out', 'Duration', 'IP Address', 'Browser', 'OS', 'Reason'];
+    const lines = [cols.join(','), ...rows.map(l => [fmtPkt(l.signInAt), l.displayName, l.username, l.role, l.method, l.status, fmtPkt(l.lastActivityAt), fmtPkt(l.signedOutAt), fmtDuration(l.durationMs), l.ip, l.browser, l.os, l.failureReason || ''].map(csvEscape).join(','))];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'manga-archive-login-log.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('Login log exported to Excel CSV.');
+  });
+  const doPrint = () => window.print();
+  document.querySelector('#ll-export-pdf')?.addEventListener('click', doPrint);
+  document.querySelector('#ll-print')?.addEventListener('click', doPrint);
+}
+
+async function openMySignInHistory() {
+  try {
+    const r = await request('/api/my-login-history');
+    const rows = r.history || [];
+    const body = `<p class="modal-sub">Your last 25 sign-in attempts (PKT). If you see one you don't recognise, change your password and inform IT.</p>
+      <div class="table-wrap" style="border:1px solid var(--line);border-radius:12px">
+        <table>
+          <thead><tr><th>Sign-in</th><th>Status</th><th>Duration</th><th>IP Address</th><th>Browser / OS</th></tr></thead>
+          <tbody>
+            ${rows.length ? rows.map(l => `<tr class="${(l.status === 'failed' || l.status === 'blocked') ? 'log-row-bad' : ''}">
+              <td style="white-space:nowrap">${fmtPkt(l.signInAt)}${l.isCurrentSession ? ' <span class="this-sess">this session</span>' : ''}</td>
+              <td>${loginStatusBadge(l.status)}</td>
+              <td>${fmtDuration(l.durationMs)}</td>
+              <td><code>${esc(l.ip || '—')}</code></td>
+              <td>${esc(l.browser || '—')} · ${esc(l.os || '—')}</td>
+            </tr>`).join('') : '<tr><td colspan="5" class="empty">No sign-in history recorded yet.</td></tr>'}
+          </tbody>
+        </table>
+      </div>`;
+    showModal('My sign-in history', body);
+    document.querySelector('.modal')?.classList.add('modal-wide');
+  } catch (err) {
+    toast(err.message || 'Could not load sign-in history.', true);
+  }
+}
+
+const LEVEL_LABEL = { none: 'No access', view: 'View only', edit: 'Add & Edit', full: 'Full (incl. delete)' };
+
+async function openUserRightsModal(username, role) {
+  try {
+    const data = await request(`/api/user-rights/${encodeURIComponent(username)}?role=${encodeURIComponent(role || 'User')}`);
+    const current = { ...data.effective };
+    const defaults = data.defaults || {};
+    const modules = data.modules || [];
+    const isTargetAdmin = String(data.role || 'User').toUpperCase() === 'ADMIN';
+
+    const renderRightsBody = () => {
+      const diffCount = modules.filter(m => !(m.adminOnly && !isTargetAdmin) && current[m.key] !== defaults[m.key]).length;
+      const rowsHtml = modules.map(m => {
+        const lockedAdminOnly = m.adminOnly && !isTargetAdmin;
+        const val = lockedAdminOnly ? 'none' : (current[m.key] || defaults[m.key] || 'none');
+        const def = defaults[m.key] || 'none';
+        const isCust = !lockedAdminOnly && val !== def;
+        const cell = lvl => {
+          if (lockedAdminOnly && lvl !== 'none') return '<td class="r-cell muted">—</td>';
+          if (!m.levels.includes(lvl)) return '<td class="r-cell muted">—</td>';
+          return `<td class="r-cell"><input type="radio" name="right_${esc(m.key)}" value="${lvl}" ${val === lvl ? 'checked' : ''} ${lockedAdminOnly ? 'disabled' : ''}></td>`;
+        };
+        return `<tr class="${isCust ? 'r-custom-row' : ''}">
+          <td><b>${esc(m.label)}</b><div class="log-sub">${esc(m.desc)}${lockedAdminOnly ? ' (Admin role only)' : ''}</div></td>
+          ${cell('none')}${cell('view')}${cell('edit')}${cell('full')}
+          <td style="white-space:nowrap"><span class="r-def">${esc(LEVEL_LABEL[def] || def)}</span>${isCust ? ' <span class="r-cust-tag">customised</span>' : ''}</td>
+        </tr>`;
+      }).join('');
+      return `
+        <p class="modal-sub">Role: <b>${esc(data.role)}</b>. Choose what this user may do on each tab. Changes apply immediately.</p>
+        <div class="r-quick-bar">
+          <div class="r-quick-pills">
+            <span class="r-quick-lab">QUICK SET ALL:</span>
+            <button type="button" class="seg-btn" data-quick-right="none">No access</button>
+            <button type="button" class="seg-btn" data-quick-right="view">View only</button>
+            <button type="button" class="seg-btn" data-quick-right="edit">Add &amp; Edit</button>
+            <button type="button" class="seg-btn" data-quick-right="full">Full (incl. delete)</button>
+          </div>
+          <span class="r-diff">${diffCount} tab(s) differ from the role default</span>
+        </div>
+        <div class="table-wrap" style="border:1px solid var(--line);border-radius:12px">
+          <table class="rights-table">
+            <thead>
+              <tr>
+                <th>Tab / Module</th>
+                <th class="r-cell">No Access<small>Tab hidden</small></th>
+                <th class="r-cell">View Only<small>Read &amp; export</small></th>
+                <th class="r-cell">Add &amp; Edit<small>Add &amp; update</small></th>
+                <th class="r-cell">Full (Incl. Delete)<small>Add, update &amp; delete</small></th>
+                <th>Role Default</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+        <div class="r-foot">
+          <button type="button" class="secondary small" id="rights-reset">${ic('refresh', 15)} Reset to role defaults</button>
+          <div class="r-foot-r">
+            <button type="button" class="secondary small" data-action="close-modal">Cancel</button>
+            <button type="button" class="primary small" id="rights-save">Save rights</button>
+          </div>
+        </div>`;
+    };
+
+    showModal(`User rights — ${esc(username)} (${esc(data.role)})`, renderRightsBody());
+    const modal = document.querySelector('.modal');
+    modal?.classList.add('modal-xl');
+
+    const wireRightsInside = () => {
+      const bodyEl = modal?.querySelector('.modal-body');
+      if (!bodyEl) return;
+      bodyEl.querySelectorAll('input[type="radio"]').forEach(inp => inp.addEventListener('change', () => {
+        const key = inp.name.replace(/^right_/, '');
+        current[key] = inp.value;
+        bodyEl.innerHTML = renderRightsBody();
+        wireRightsInside();
+      }));
+      bodyEl.querySelectorAll('[data-quick-right]').forEach(btn => btn.addEventListener('click', () => {
+        const target = btn.dataset.quickRight;
+        const order = ['none', 'view', 'edit', 'full'];
+        const targetIdx = order.indexOf(target);
+        for (const m of modules) {
+          if (m.adminOnly && !isTargetAdmin) continue;
+          let picked = 'none';
+          for (let i = targetIdx; i >= 0; i--) {
+            if (m.levels.includes(order[i])) { picked = order[i]; break; }
+          }
+          current[m.key] = picked;
+        }
+        bodyEl.innerHTML = renderRightsBody();
+        wireRightsInside();
+      }));
+      bodyEl.querySelector('#rights-reset')?.addEventListener('click', () => {
+        Object.assign(current, defaults);
+        bodyEl.innerHTML = renderRightsBody();
+        wireRightsInside();
+      });
+      bodyEl.querySelector('[data-action="close-modal"]')?.addEventListener('click', () => document.querySelector('.modal-backdrop')?.remove());
+      bodyEl.querySelector('#rights-save')?.addEventListener('click', async () => {
+        await request(`/api/user-rights/${encodeURIComponent(username)}`, { method: 'PUT', body: JSON.stringify({ role: data.role, rights: current }) });
+        if (state.user && state.user.username.toLowerCase() === username.toLowerCase()) {
+          state.user.rights = { ...current };
+        }
+        document.querySelector('.modal-backdrop')?.remove();
+        toast(`Saved rights for ${username}.`);
+      });
+    };
+    wireRightsInside();
+  } catch (err) {
+    toast(err.message || 'Could not load user rights.', true);
+  }
 }
 
 function departmentPage() {
@@ -1251,6 +1620,8 @@ async function action(name, el) {
     case 'delete-record': if (confirm('Delete this archive record?')) { await request(`/api/records/${id}`, { method: 'DELETE', body: '{}' }); toast('Archive record deleted.'); await render(); } break;
     case 'new-user': showModal('Add archive user', userForm()); break;
     case 'edit-user': { const u = state.users.find(x => x.id === id); if (u) showModal('Edit archive user', userForm(u)); break; }
+    case 'user-rights': { if (el?.dataset.username) await openUserRightsModal(el.dataset.username, el.dataset.role); break; }
+    case 'my-history': await openMySignInHistory(); break;
     case 'delete-user': if (confirm('Delete this user account?')) { await request(`/api/users/${id}`, { method: 'DELETE', body: '{}' }); toast('User account deleted.'); await render(); } break;
     case 'import-csv': showModal('Import archive records', `<div class="callout">CSV must include a header row. Recognized columns include subject, date, folder, from, pageCount, department, subDepartment, location, username, reference and status.</div><form id="import-form"><div class="field"><label>CSV content</label><textarea name="csv" rows="13" required placeholder="subject,date,folder,from,pageCount,department,location\nExample title,2026-01-15,Folder 1,Records Office,12,IT,Head Office"></textarea></div><div class="modal-actions"><button type="button" class="secondary" data-action="close-modal">Cancel</button><button class="primary">Import rows</button></div></form>`); break;
     case 'export-csv': { const rows = (await request('/api/records?perPage=100')).records; downloadCsv(rows); toast('CSV export downloaded.'); break; }
@@ -1276,7 +1647,7 @@ async function action(name, el) {
     case 'page-next': if (state.currentPage * state.perPage < (state.recordTotal || 0)) await changePage(1); break;
     case 'close-modal': document.querySelector('.modal-backdrop')?.remove(); break;
     case 'account':
-      showModal('Account settings', `<div class="callout">Signed in as <b>${esc(state.user.username)}</b>. User role: ${esc(state.user.role)}.${state.authMode === 'oracle-ldap' ? ' Your password is verified by DATACENT.AUTHENTICATE_LDAP_AD and is not stored in this app.' : ''}</div>${state.authMode === 'oracle-ldap' ? '' : `<form id="password-form"><div class="form-grid"><div class="field wide"><label>Current password</label><input type="password" name="currentPassword" required></div><div class="field wide"><label>New password (at least 8 characters)</label><input type="password" name="newPassword" required minlength="8"></div></div><div class="modal-actions"><button type="button" class="secondary" data-action="close-modal">Cancel</button><button class="primary">Change password</button></div></form>`}<div class="modal-actions"><button class="secondary" data-action="logout">Sign out</button></div>`);
+      showModal('Account settings', `<div class="callout">Signed in as <b>${esc(state.user.username)}</b>. User role: ${esc(state.user.role)}.${state.authMode === 'oracle-ldap' ? ' Your password is verified by DATACENT.AUTHENTICATE_LDAP_AD and is not stored in this app.' : ''}</div>${state.authMode === 'oracle-ldap' ? '' : `<form id="password-form"><div class="form-grid"><div class="field wide"><label>Current password</label><input type="password" name="currentPassword" required></div><div class="field wide"><label>New password (at least 8 characters)</label><input type="password" name="newPassword" required minlength="8"></div></div><div class="modal-actions"><button type="button" class="secondary" data-action="close-modal">Cancel</button><button class="primary">Change password</button></div></form>`}<div class="modal-actions"><button class="secondary" data-action="my-history">My sign-in history</button><button class="secondary" data-action="logout">Sign out</button></div>`);
       break;
     case 'logout': {
       document.querySelectorAll('.modal-backdrop').forEach(m => m.remove());
@@ -1289,7 +1660,7 @@ async function action(name, el) {
 }
 
 function wirePage() {
-  wireShell(); wireWorkflow(); wireBot(); wireMovementActions(); wireDonut(); wireDetailPages();
+  wireShell(); wireWorkflow(); wireBot(); wireMovementActions(); wireDonut(); wireDetailPages(); wireLoginLogs();
   const once = (el, fn) => { if (!el || el.dataset.wired) return; el.dataset.wired = '1'; fn(el); };
   document.querySelectorAll('[data-page]').forEach(el => once(el, node => {
     const go = async e => {
@@ -1607,6 +1978,7 @@ function chatState() {
 const BOT_CHIPS = ['✨ Guided Tour', 'Pending pages', 'Pending files', 'Top departments', 'Archived pages'];
 
 function botHtml() {
+  if (state.user?.rights?.ai === 'none') return '';
   const c = chatState();
   const chat = c.open ? `<section class="chat" aria-label="Archive AI assistant"><div class="chh"><div><b>Archive AI Assistant</b><span>Smart insights &amp; animated app tour</span></div><div class="chh-btns"><button class="tour-mini-btn" id="chat-tour-btn" type="button" title="Start animated tour">▶ Tour</button><button class="chx" id="chat-close" type="button" aria-label="Close chat">${ic('x')}</button></div></div><div class="msgs" id="chat-msgs" aria-live="polite">${c.msgs.map(m => `<div class="m ${m.b ? 'b' : 'u'}">${esc(m.t).replace(/\n/g, '<br>')}</div>`).join('')}</div><div class="chips">${BOT_CHIPS.map(t => `<button class="chip" type="button" data-chip="${esc(t)}">${esc(t)}</button>`).join('')}</div><form class="inp" id="chat-form"><input id="chat-input" type="text" placeholder="Ask a question or type 'tour'…" aria-label="Message" autocomplete="off"><button class="send" type="submit" aria-label="Send">${ic('send')}</button></form></section>` : '';
   return `${chat}<button class="bot" id="bot-toggle" type="button" aria-label="${c.open ? 'Close' : 'Open'} AI assistant"><span class="ring"></span>${c.open ? '' : '<span class="tip">Hi! Need help or a tour?</span>'}<svg width="84" height="96" viewBox="0 0 84 96" aria-hidden="true"><defs><linearGradient id="bh" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--p2)"/><stop offset="1" style="stop-color:#0e7490"/></linearGradient></defs><line x1="42" y1="14" x2="42" y2="24" stroke="#1e3a8a" stroke-width="3" stroke-linecap="round"/><circle class="ant" cx="42" cy="10" r="5" fill="#f59e0b"/><g class="arm"><rect x="4" y="48" width="9" height="22" rx="4.5" fill="#1e40af"/></g><rect x="71" y="48" width="9" height="22" rx="4.5" fill="#1e40af"/><rect x="12" y="24" width="60" height="50" rx="18" fill="url(#bh)"/><rect x="19" y="32" width="46" height="30" rx="12" fill="#0b1f3a"/><ellipse class="eye" cx="32" cy="46" rx="5" ry="6.5" fill="#67e8f9"/><ellipse class="eye" cx="52" cy="46" rx="5" ry="6.5" fill="#67e8f9"/><path d="M36 57q6 4 12 0" stroke="#67e8f9" stroke-width="2.4" fill="none" stroke-linecap="round"/><rect x="28" y="78" width="28" height="14" rx="7" fill="#1e40af"/></svg></button>`;

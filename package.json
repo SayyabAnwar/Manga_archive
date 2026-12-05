@@ -5,7 +5,7 @@
   "description": "Manga Archive APEX recreation with live Oracle access",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check oracle.js && node --check fast-summary.js && node --check public/app.js && node --check scripts/setup-materialized-views.js"
+    "check": "node --check server.js && node --check oracle.js && node --check fast-summary.js && node --check login-audit.js && node --check public/app.js && node --check scripts/setup-materialized-views.js"
   },
   "engines": {
     "node": ">=20"
