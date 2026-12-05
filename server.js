@@ -402,7 +402,9 @@ function setSessionCookie(res, sid, req) {
 async function api(req, res, url) {
   const route = url.pathname;
   if (route === '/api/session' && req.method === 'GET') {
-    const sid = cookieValue(req,'ma_session'); const s=sessions.get(sid); const u=s&&store.users.find(x=>x.id===s.userId);
+    const sid = cookieValue(req,'ma_session'); const s=sessions.get(sid);
+    if (s && await loginAudit.isSessionRevoked(sid)) { sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ user:null, csrf:null, oracleEnabled:oracle.enabled(), authMode:oracle.enabled()?'oracle-ldap':'local', cached:null }); }
+    const u=s&&store.users.find(x=>x.id===s.userId);
     if (u) await loginAudit.syncRights();
     return send(res,200,{ user:u?safeUser(u):null, csrf:s?.csrf||null, oracleEnabled:oracle.enabled(), authMode:oracle.enabled()?'oracle-ldap':'local', cached:u?cachedLoginData(u):null });
   }
@@ -447,6 +449,7 @@ async function api(req, res, url) {
   }
   if (route === '/api/logout' && req.method === 'POST') { const sid=cookieValue(req,'ma_session'); await loginAudit.recordLogout(sid); sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,200,{ok:true}); }
   const auth=requireSession(req,res); if (!auth) return; const { user, sid }=auth;
+  if (await loginAudit.isSessionRevoked(sid)) { sessions.delete(sid); res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'); return send(res,401,{ error:'Your session was signed out by an administrator. Please sign in again.' }); }
   if(oracle.enabled()) { const identity=await liveIdentity(user); Object.assign(user,{role:identity.role,department:identity.department,subDepartment:identity.subDepartment}); }
   if (route==='/api/data-status' && req.method==='GET') {
     const status = await fastSummary.swr('oracle:data-status', 60 * 1000, () => oracle.status());
@@ -470,6 +473,17 @@ async function api(req, res, url) {
     if (!uname) return send(res, 400, { error: 'Username is required.' });
     await loginAudit.unlockUser(uname);
     return send(res, 200, { ok: true, username: uname });
+  }
+  if (route==='/api/login-logs/signout' && req.method==='POST') {
+    if (user.role !== 'Admin') return send(res, 403, { error: 'Only administrators can sign out user sessions.' });
+    const b = await parseBody(req);
+    const logId = clean(b.logId, 80);
+    if (!logId) return send(res, 400, { error: 'Session logId is required.' });
+    const result = await loginAudit.forceSignOut(logId, user.username);
+    if (!result) return send(res, 404, { error: 'Session entry not found.' });
+    const selfSignedOut = Boolean(result.sid && result.sid === sid);
+    if (selfSignedOut) res.setHeader('Set-Cookie','ma_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+    return send(res, 200, { ...result, selfSignedOut });
   }
   if (route==='/api/my-login-history' && req.method==='GET') {
     return send(res, 200, { history: await loginAudit.getMyHistory(user.username, sid) });

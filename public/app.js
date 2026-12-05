@@ -1302,6 +1302,7 @@ function loginLogsPage() {
             <th>Duration</th>
             <th>IP Address</th>
             <th>Browser / OS</th>
+            <th class="no-print">Action</th>
           </tr>
         </thead>
         <tbody>
@@ -1316,7 +1317,8 @@ function loginLogsPage() {
             <td style="white-space:nowrap">${fmtDuration(l.durationMs)}</td>
             <td><code>${esc(l.ip || '—')}</code></td>
             <td style="white-space:nowrap">${esc(l.browser || '—')} · ${esc(l.os || '—')}</td>
-          </tr>`).join('') : '<tr><td colspan="10" class="empty">No sign-in records match these filters.</td></tr>'}
+            <td class="no-print" style="white-space:nowrap">${(l.status === 'active' || l.status === 'idle') ? `<button class="btn-signout" type="button" data-signout-id="${esc(l.id)}" data-signout-user="${esc(l.username)}" data-signout-self="${l.isCurrentSession ? '1' : ''}">Sign out</button>` : '<span class="muted">—</span>'}</td>
+          </tr>`).join('') : '<tr><td colspan="11" class="empty">No sign-in records match these filters.</td></tr>'}
         </tbody>
       </table>
     </div>
@@ -1347,6 +1349,28 @@ function wireLoginLogs() {
     state.loginLogs = await request('/api/login-logs');
     await repaint();
     toast(`Unlocked account: ${uname}`);
+  }));
+  document.querySelectorAll('[data-signout-id]').forEach(btn => btn.addEventListener('click', async () => {
+    const logId = btn.dataset.signoutId;
+    const uname = btn.dataset.signoutUser || 'this user';
+    const isSelf = btn.dataset.signoutSelf === '1';
+    if (!confirm(isSelf ? 'Sign out your own current session?' : `Force sign out ${uname}'s active session?`)) return;
+    btn.disabled = true;
+    try {
+      const res = await request('/api/login-logs/signout', { method: 'POST', body: JSON.stringify({ logId }) });
+      if (res.selfSignedOut) {
+        state.user = null;
+        state.csrf = null;
+        render();
+        return;
+      }
+      state.loginLogs = await request('/api/login-logs');
+      await repaint();
+      toast(`Signed out ${uname}.`);
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message || 'Could not sign out session.', 'err');
+    }
   }));
   document.querySelector('#ll-export-excel')?.addEventListener('click', () => {
     const rows = getFilteredLoginLogs();

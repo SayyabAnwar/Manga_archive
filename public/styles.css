@@ -438,4 +438,5 @@ tbody tr:hover td{background:#f8fafc}
 .r-foot-r{display:flex;gap:10px}
 
 @media(max-width:1100px){.login-mid{grid-template-columns:1fr}}
-@media print{.topbar,.sidebar,#bot-root,.app-foot,.head-actions,.table-tools,.filter-card{display:none!important}.shell-body{display:block!important}.main{padding:0!important}}
+.btn-signout{height:28px;padding:0 11px;border-radius:7px;font-size:12px;font-weight:700;border:1px solid #fecaca;background:#fff5f5;color:#b91c1c;cursor:pointer;transition:background .15s,color .15s,border-color .15s}.btn-signout:hover{background:#dc2626;color:#fff;border-color:#dc2626}.btn-signout:disabled{opacity:.55;cursor:wait}
+@media print{.topbar,.sidebar,#bot-root,.app-foot,.head-actions,.table-tools,.filter-card,.no-print{display:none!important}.shell-body{display:block!important}.main{padding:0!important}}

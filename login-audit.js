@@ -123,6 +123,7 @@ function createLoginAudit({ dataDir, sessions, oracle = null }) {
 
   const lockouts = new Map(); // lower(username) -> { fails: number, lockedUntil: number }
   const lastTouchMs = new Map(); // sid -> timestamp ms (throttle DB updates to once per 15s)
+  const revokedCache = new Map(); // sid -> { checkedAt: number, revoked: boolean }
   let saveTimer = null;
   let oracleSchemaReady = false;
   let oracleSchemaPromise = null;
@@ -469,6 +470,81 @@ function createLoginAudit({ dataDir, sessions, oracle = null }) {
     }
   }
 
+  async function forceSignOut(logId, byUsername = 'admin') {
+    const id = String(logId || '').trim();
+    if (!id) return null;
+    const nowIso = new Date().toISOString();
+    const note = `Signed out by ${String(byUsername || 'admin').slice(0, 80)}`;
+    let targetSid = null;
+    let targetUser = '';
+
+    const localEntry = logs.find(l => l.id === id);
+    if (localEntry) {
+      targetSid = localEntry.sid || null;
+      targetUser = localEntry.username || '';
+      localEntry.signedOutAt = nowIso;
+      localEntry.lastActivityAt = nowIso;
+      localEntry.status = 'signed_out';
+      localEntry.failureReason = note;
+      if (!useOracle()) saveLogsSoon();
+    }
+
+    if (useOracle()) {
+      try {
+        if (await ensureOracleSchema()) {
+          const rows = await oracle.query(
+            `SELECT SESSION_ID, USERNAME FROM MANGA_USER_LOGIN_LOGS WHERE LOG_ID = :id`,
+            { id }, 1
+          );
+          if (!rows.length && !localEntry) return null;
+          if (rows[0]) {
+            targetSid = rows[0].SESSION_ID || targetSid;
+            targetUser = rows[0].USERNAME || targetUser;
+          }
+          await oracle.execute(
+            `UPDATE MANGA_USER_LOGIN_LOGS SET SIGNED_OUT_AT = :ts, LAST_ACTIVITY_AT = :ts, STATUS = 'signed_out', FAILURE_REASON = :note WHERE LOG_ID = :id`,
+            { ts: nowIso, note, id }
+          );
+        }
+      } catch (e) {
+        console.warn('[login-audit] Oracle forceSignOut failed:', e.message);
+      }
+    } else if (!localEntry) {
+      return null;
+    }
+
+    if (targetSid) {
+      sessions.delete(targetSid);
+      lastTouchMs.delete(targetSid);
+      revokedCache.set(targetSid, { checkedAt: Date.now(), revoked: true });
+    }
+    return { ok: true, logId: id, sid: targetSid, username: targetUser };
+  }
+
+  async function isSessionRevoked(sid) {
+    if (!sid) return false;
+    const cached = revokedCache.get(sid);
+    const now = Date.now();
+    if (cached && (cached.revoked || now - cached.checkedAt < 5000)) return cached.revoked;
+    if (useOracle()) {
+      try {
+        if (await ensureOracleSchema()) {
+          const rows = await oracle.query(
+            `SELECT STATUS FROM MANGA_USER_LOGIN_LOGS WHERE SESSION_ID = :sid AND ROWNUM = 1`,
+            { sid }, 1
+          );
+          const revoked = rows[0]?.STATUS === 'signed_out';
+          revokedCache.set(sid, { checkedAt: now, revoked });
+          return revoked;
+        }
+      } catch {}
+    }
+    const localEntry = logs.find(l => l.sid === sid);
+    const revoked = localEntry?.status === 'signed_out';
+    revokedCache.set(sid, { checkedAt: now, revoked });
+    return revoked;
+  }
+
   function computeStatus(entry, now) {
     if (entry.status === 'failed' || entry.status === 'blocked') return entry.status;
     if (entry.signedOutAt || entry.status === 'signed_out') return 'signed_out';
@@ -747,6 +823,8 @@ function createLoginAudit({ dataDir, sessions, oracle = null }) {
     recordSuccess,
     touchSession,
     recordLogout,
+    forceSignOut,
+    isSessionRevoked,
     getDashboardData,
     getMyHistory,
     getEffectiveRights,
