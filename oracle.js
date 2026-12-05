@@ -296,30 +296,38 @@ function runSqlPlus(sql, binds, maxRows, returnRows, booleanOutput = false) {
 
 function isDriverLevelError(err) { return /^(DPI-1047|Cannot find module)/i.test(String((err && err.message) || '')); }
 function isTransientConnectionError(err) {
-  return /\b(NJS-500|NJS-503|NJS-521|NJS-003|NJS-510|DPI-1010|DPI-1080|ORA-03113|ORA-03114|ORA-03135|ORA-01012|ORA-02396|ORA-12570|ORA-12571|ECONNRESET|ETIMEDOUT|EPIPE)\b/i.test(String((err && err.message) || ''));
+  return /\b(NJS-500|NJS-503|NJS-521|NJS-003|NJS-065|NJS-123|NJS-510|DPI-1010|DPI-1067|DPI-1080|ORA-03113|ORA-03114|ORA-03135|ORA-01012|ORA-02396|ORA-12570|ORA-12571|ECONNRESET|ETIMEDOUT|EPIPE)\b/i.test(String((err && err.message) || ''));
 }
 async function resetPool() {
   const prev = poolPromise;
   poolPromise = null;
   if (prev) {
-    try { const p = await prev; await p.close(1); } catch {}
+    try { const p = await prev; await p.close(0); } catch {}
   }
 }
+const CALL_TIMEOUT_MS = Math.max(5000, Number(process.env.ORACLE_CALL_TIMEOUT_MS || 25000));
 async function withPoolRetry(fn) {
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
     let connection;
+    let gotConnection = false;
     try {
       const pool = await getPool();
       connection = await pool.getConnection();
+      gotConnection = true;
+      connection.callTimeout = CALL_TIMEOUT_MS;
       return await fn(connection);
     } catch (err) {
+      const transient = isTransientConnectionError(err);
       if (connection) {
-        try { await connection.close({ drop: isTransientConnectionError(err) }); } catch {}
+        try { await connection.close({ drop: transient }); } catch {}
         connection = null;
       }
-      if (attempt === 1 && isTransientConnectionError(err)) {
-        console.warn('[oracle] Transient connection drop (' + String(err.message).split('\n')[0] + ') — reconnecting and retrying...');
-        await resetPool();
+      if (attempt < 3 && transient) {
+        console.warn('[oracle] Transient connection drop (' + String(err.message).split('\n')[0] + ') — dropping stale socket and retrying (' + attempt + '/2)...');
+        // Only reset the whole pool if getting a connection itself failed or pool is closing
+        if (!gotConnection || /NJS-065|NJS-047/i.test(String(err.message || ''))) {
+          await resetPool();
+        }
         continue;
       }
       throw err;

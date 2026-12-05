@@ -163,12 +163,37 @@ const timeAgo = iso => {
 };
 
 async function request(url, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-  if (options.method && options.method !== 'GET' && state.csrf) headers['X-CSRF-Token'] = state.csrf;
-  const r = await fetch(url, { ...options, headers, credentials: 'same-origin' });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
-  return data;
+  if (method !== 'GET' && state.csrf) headers['X-CSRF-Token'] = state.csrf;
+  const maxAttempts = method === 'GET' ? 2 : 1;
+  let lastErr;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+    try {
+      const r = await fetch(url, { ...options, headers, credentials: 'same-origin', ...(ctrl ? { signal: ctrl.signal } : {}) });
+      if (timer) clearTimeout(timer);
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 401 && url !== '/api/login' && url !== '/api/session') {
+        state.user = null;
+        state.csrf = null;
+        render();
+        throw new Error(data.error || 'Your session has ended. Please sign in again.');
+      }
+      if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+      return data;
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      lastErr = err?.name === 'AbortError' ? new Error('Server took too long to respond. Retrying…') : err;
+      if (attempt < maxAttempts && (err?.name === 'AbortError' || err instanceof TypeError)) {
+        await new Promise(res => setTimeout(res, 600));
+        continue;
+      }
+      throw lastErr;
+    }
+  }
+  throw lastErr;
 }
 function toast(message, error = false) {
   const el = document.querySelector('#toast');
